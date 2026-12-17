@@ -8,6 +8,7 @@ import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AuthLoadingScreen } from "@/components/admin/AuthLoadingScreen";
 import { ForcePasswordModal } from "@/components/admin/ForcePasswordModal";
 import { useEditorPreview } from "@/components/admin/EditorPreviewContext";
+import { isHomepageStudioCanvasPath } from "@/lib/homepage-studio/canvas-layout";
 
 type AdminShellProps = {
   developer: boolean;
@@ -82,6 +83,23 @@ export function AdminShell({ developer, email, children }: AdminShellProps) {
   if (isStudioPreviewFrame) {
     return (
       <div className="min-h-screen overflow-x-hidden bg-forest text-body-text">
+        {showForcePassword ? <ForcePasswordModal /> : null}
+        {showForcePassword ? null : children}
+      </div>
+    );
+  }
+
+  // H5.1: route-specific editing shell for the canvas editor ONLY. Same auth
+  // gate, loading/redirect states and force-password handling as above; it just
+  // omits the admin header, sidebar and max-w-6xl column so the visual editor
+  // can use the full browser width. The workspace renders its own toolbar with
+  // a route back to Studio Overview. Every other /admin route is unchanged.
+  if (isHomepageStudioCanvasPath(pathname)) {
+    return (
+      <div
+        className="min-h-dvh overflow-hidden bg-forest text-body-text"
+        data-admin-shell="canvas-editing"
+      >
         {showForcePassword ? <ForcePasswordModal /> : null}
         {showForcePassword ? null : children}
       </div>

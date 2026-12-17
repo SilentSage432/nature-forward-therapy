@@ -71,8 +71,29 @@
 - [x] NFT-STUDIO-008-ENG01 Compact Design workspace & persistent preview — **authorized gated production release (UX/layout only; published design unchanged)**
 - [x] NFT-STUDIO-008-ENG01-REL01 Compact Design workspace release preflight — **GO WITH CONDITIONS**
 - [x] NFT-STUDIO-008-ENG01-REL02 Compact Design workspace production release — **authorized gated code-only release (no SiteDesign save/publish)**
+- [x] NFT-STUDIO-009 canvas-first + unified draft architecture (009 / ARCH01 / ARCH02) — **read-only / design-only; ratified direction**
+- [x] NFT-STUDIO-009-H0 Unified Homepage Studio additive data foundation — **local source only (Prisma + manual SQL; migration not applied; uncommitted)**
+- [x] NFT-STUDIO-009-H1 Shared validation & safety foundation — **local source only (document Zod + fingerprint + writeAuditLogTx; uncommitted)**
+- [x] NFT-STUDIO-009-H2 Canonical CMS mutation safety — **local source only (epoch-ready writers + durable specialty/practice audit; flags off; PG integration blocked; uncommitted)**
+- [x] NFT-STUDIO-009-H3 Unified private draft lifecycle — **local source only (ensure/load/save/reset/status; no routes/flags; PG integration blocked; uncommitted)**
+- [x] NFT-STUDIO-009-H4 Unified private preview infrastructure — **local source only (SET_DOCUMENT protocol + unmounted renderer/pane; flag OFF; uncommitted)**
+- [x] NFT-STUDIO-009-H5.3-R Safe repository reconciliation — **local only (Studio H0–H5.4 preserved on production `b8ba30f`; Headway module composed, not duplicated; not committed or pushed)**
+- [x] NFT-STUDIO-009-H5.4 Pre-publication compatibility + audit hardening — **local only; independently accepted by NFT-STUDIO-009-H5.4-A (not reimplemented). Pooler staging still not run. H6 gated. Uncommitted, based on `b8ba30f`.**
+- [x] NFT-STUDIO-009-H5.5 Legacy insurance preservation — **local only (Details and practice API keep stored plans unless removal is explicit; Studio stays fail-closed; V1 unchanged; uncommitted on `b8ba30f`). H6 not started.**
+- [x] NFT-STUDIO-009-H5.5.1 Payment method preservation — **local only (same contract as insurance; Studio stays fail-closed; V1 unchanged; uncommitted on `b8ba30f`). H6 not started.**
+- [x] NFT-STUDIO-009-H5.3 Isolated PostgreSQL integration verification — **local only (disposable DB; 54 PG integration + persisted-draft browser specs pass; F1 advisory-lock defect fixed; F2 open; pooler behaviour unverified; H6 gated; uncommitted)**
+- [x] NFT-STUDIO-009-H5.2 Canvas interaction + Editor-role acceptance — **local only (Tech Desk clearance, Back guard, a11y fixes, 55 browser specs passed / 2 H0-dependent skipped; human acceptance pending; H6 gated; uncommitted)**
+- [x] NFT-STUDIO-009-H5.1 Canvas-first layout correction — **local source only (route-scoped editing shell, compact toolbar/rail, measured fit scaling; flag OFF; human visual acceptance pending; uncommitted)**
+- [x] NFT-STUDIO-009-H5 Canvas-first Design workspace — **local source only (flag-gated default-404 `/admin/studio/canvas`; parallel to existing Design; E2E blocked; no visual review; uncommitted)**
 
 ## Near-term
+- [ ] Development checkpoint of uncommitted H0–H5.5.1. Exclude `.env*`, credentials, `node_modules`, `.next`, `.vercel`, and `tmp/`. Pooler staging still blocks production epoch writes. H6 is not authorized.
+- [ ] Authorize commit/push/deploy of the isolated `nft-cms-headway-003` worktree only (not the dirty Studio tree). Then Nicole clears Headway. No migration. Confirm hero, contact, and one article. Check any announcement banner separately.
+- [ ] NFT-STUDIO-009-H0 migration apply (disposable/local first) — **separate operator authorization**
+- [ ] NFT-STUDIO-009-H2/H3 PG integration on disposable DB — **separate authorization / local DB**
+- [ ] NFT-STUDIO-009-H6 H0 apply + PG integration + canvas E2E execution + visual review; unified publish; replacing the Design route — **each requires separate authorization**
+- [ ] Enable `HOMEPAGE_STUDIO_PRIVATE_PREVIEW` only after H5 route + auth gates exist — **separate authorization**
+- [ ] Enable `HOMEPAGE_CANONICAL_EPOCH_WRITES` only after H0 applied + H2 deployed — **separate authorization**
 - [ ] Operator authenticated Studio visual acceptance of 008-ENG01 compact workspace (no Save Draft / Publish unless separately authorized)
 - [ ] Operator authenticated production Studio visual confirmation of 007B typography gallery (no Save Draft / Publish)
 - [ ] Operator authenticated Studio confirmation of 007C-ENG01 accessibility panel (no Save Draft / Publish)

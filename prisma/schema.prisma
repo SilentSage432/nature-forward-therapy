@@ -217,3 +217,70 @@ model SiteDesignVersion {
 
   @@index([publishedAt(sort: Desc)])
 }
+
+/// Singleton unified Website Studio workspace (content + design draft).
+/// Additive NFT-STUDIO-009-H0 — do not sync destructively against production.
+/// Public CMS tables and SiteDesignState remain published authorities.
+/// No automatic seed/publish: rows are created only by later authorized Studio code.
+model HomepageStudioState {
+  id  String @id @default(cuid())
+  /// Singleton key for this single-practice site.
+  key String @unique @default("default")
+
+  /// HomepageStudioDocument JSON (schemaVersion + content + design).
+  draftJson Json
+
+  draftRevision     Int @default(0)
+  publishedRevision Int @default(0)
+
+  /// Epoch of canonical CMS content when draft baseline was last established.
+  baselineCanonicalEpoch Int @default(0)
+
+  /// Deterministic hash of normalized canonical homepage content at baseline.
+  /// Diagnostic / UI; epoch is authoritative for conflict decisions.
+  baselineContentFingerprint String @db.VarChar(64)
+
+  /// Last successfully published full document (content + design), for diff UI.
+  /// Null until first unified publish. Never used by public readers.
+  lastPublishedDocumentJson Json?
+
+  draftUpdatedAt      DateTime?
+  draftUpdatedById    String?
+  draftUpdatedByEmail String?
+  publishedAt         DateTime?
+  publishedById       String?
+  publishedByEmail    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Immutable unified publish snapshots (content + design).
+/// Append-only on unified publish — never mutate public site by itself.
+model HomepageStudioVersion {
+  id               String   @id @default(cuid())
+  revision         Int      @unique
+  snapshotJson     Json
+  publishedAt      DateTime @default(now())
+  publishedById    String
+  publishedByEmail String
+  note             String?
+  /// Prior unified revision this restore originated from, if any.
+  sourceRevision Int?
+  /// Canonical epoch observed at publish time.
+  canonicalEpoch Int
+  /// Optional link to dual-written SiteDesignVersion.revision for design slice.
+  siteDesignRevision Int?
+  createdAt          DateTime @default(now())
+
+  @@index([publishedAt(sort: Desc)])
+}
+
+/// Shared mutation epoch for all homepage CMS writers (Studio + legacy).
+/// Seeded to epoch 0 by additive SQL only — does not publish or alter CMS content.
+model HomepageCanonicalEpoch {
+  id        String   @id @default(cuid())
+  key       String   @unique @default("default")
+  epoch     Int      @default(0)
+  updatedAt DateTime @updatedAt
+}

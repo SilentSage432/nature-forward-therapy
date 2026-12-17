@@ -32,18 +32,22 @@ function profileWith(headwayUrl: string): SiteContent["profile"] {
   };
 }
 
-describe("production profile save compatibility", () => {
-  it("keeps the production profile action and only relaxes Headway", () => {
+describe("reconciled profile save compatibility", () => {
+  it("keeps optional Headway on the Studio canonical profile action", () => {
     const source = read("lib/actions/profile.ts");
-    assert.match(source, /optionalHeadwayUrlSchema/);
-    assert.match(source, /psychologyTodayUrl: z\.string\(\)\.url\(\)/);
-    assert.match(source, /writeAuditLog\(/);
-    assert.match(source, /prisma\.practitionerProfile\.update/);
+    const fields = read("lib/profile-fields.ts");
+    const schema = read("prisma/schema.prisma");
+    assert.match(source, /practitionerProfileUpdateSchema/);
+    assert.match(source, /runHomepageCmsMutation/);
     assert.match(source, /isEditor\(session\?\.user\?\.role\)/);
-    assert.doesNotMatch(source, /runHomepageCmsMutation/);
-    assert.doesNotMatch(source, /homepage-studio/);
-    assert.doesNotMatch(read("prisma/schema.prisma"), /HomepageStudioState/);
-    assert.doesNotMatch(read("prisma/schema.prisma"), /HomepageCanonicalEpoch/);
+    assert.match(fields, /optionalHeadwayUrlSchema/);
+    assert.match(fields, /from "@\/lib\/headway-url"/);
+    assert.match(fields, /psychologyTodayUrl: z\.string\(\)\.url\(\)/);
+    assert.doesNotMatch(fields, /export function normalizeOptionalHeadwayUrl/);
+    assert.match(schema, /headwayUrl\s+String\b/);
+    assert.doesNotMatch(schema, /headwayUrl\s+String\?/);
+    assert.match(schema, /model HomepageStudioState/);
+    assert.match(schema, /model HomepageCanonicalEpoch/);
   });
 
   it("accepts a valid URL, blank, and whitespace, and rejects invalid URLs", () => {

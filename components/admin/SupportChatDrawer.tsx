@@ -71,7 +71,12 @@ function QuickPromptChips({
   );
 }
 
-export function SupportChatDrawer() {
+export function SupportChatDrawer({
+  placement = "default",
+}: {
+  /** "canvas-rail": compact button in the canvas editor's section rail (lg+). */
+  placement?: "default" | "canvas-rail";
+} = {}) {
   const { data: session } = useSession();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -80,6 +85,9 @@ export function SupportChatDrawer() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
   const userId = session?.user?.id;
 
   const loadMessages = useCallback(async () => {
@@ -103,6 +111,24 @@ export function SupportChatDrawer() {
     }, POLL_MS);
     return () => window.clearInterval(id);
   }, [open, loadMessages]);
+
+  // H5.2: modal basics — move focus into the dialog, close on Escape, and give
+  // focus back to the button that opened it (it used to fall to <body>).
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      closeRef.current?.focus();
+      function onKeyDown(event: KeyboardEvent) {
+        if (event.key === "Escape") setOpen(false);
+      }
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus();
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open || messages.length === 0) return;
@@ -154,14 +180,32 @@ export function SupportChatDrawer() {
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed right-4 bottom-4 z-50 inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-900/90 px-4 py-3 font-heading text-sm font-semibold text-stone-100 shadow-xl transition-all hover:bg-emerald-800 sm:right-6 sm:bottom-6"
+        data-testid="tech-desk-button"
+        data-placement={placement}
+        className={`fixed right-4 bottom-4 z-50 inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-900/90 px-4 py-3 font-heading text-sm font-semibold text-stone-100 shadow-xl transition-all hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:right-6 sm:bottom-6 ${
+          placement === "canvas-rail"
+            ? "lg:right-auto lg:bottom-3 lg:left-2 lg:h-[52px] lg:w-[52px] lg:flex-col lg:justify-center lg:gap-0.5 lg:rounded-xl lg:px-0 lg:py-0 lg:text-[10px] lg:leading-3"
+            : ""
+        }`}
+        aria-label="Need Help / Chat with Dev"
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <MessageCircle className="h-4 w-4" aria-hidden="true" />
-        Need Help / Chat with Dev
+        <MessageCircle
+          className={`h-4 w-4 ${placement === "canvas-rail" ? "lg:h-5 lg:w-5" : ""}`}
+          aria-hidden="true"
+        />
+        {placement === "canvas-rail" ? (
+          <>
+            <span className="lg:hidden">Need Help / Chat with Dev</span>
+            <span className="hidden lg:inline">Help</span>
+          </>
+        ) : (
+          "Need Help / Chat with Dev"
+        )}
       </button>
 
       {open ? (
@@ -195,6 +239,7 @@ export function SupportChatDrawer() {
                 </p>
               </div>
               <button
+                ref={closeRef}
                 type="button"
                 onClick={() => setOpen(false)}
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-emerald-500/30 text-stone-200 hover:border-emerald-400/50 hover:text-white"

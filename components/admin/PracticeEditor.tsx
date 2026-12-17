@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { INSURANCE_OPTIONS, PAYMENT_OPTIONS } from "@/lib/cms-options";
 import type { ProcessStep } from "@/lib/types";
 
 type PracticeState = {
@@ -16,10 +17,12 @@ function ListEditor({
   label,
   values,
   onChange,
+  preserveExactLines = false,
 }: {
   label: string;
   values: string[];
   onChange: (next: string[]) => void;
+  preserveExactLines?: boolean;
 }) {
   return (
     <section className="space-y-3">
@@ -28,10 +31,12 @@ function ListEditor({
         value={values.join("\n")}
         onChange={(e) =>
           onChange(
-            e.target.value
-              .split("\n")
-              .map((line) => line.trim())
-              .filter(Boolean),
+            preserveExactLines
+              ? e.target.value.split("\n").filter((line) => line.trim().length > 0)
+              : e.target.value
+                  .split("\n")
+                  .map((line) => line.trim())
+                  .filter(Boolean),
           )
         }
         rows={8}
@@ -44,6 +49,8 @@ function ListEditor({
 
 export function PracticeEditor() {
   const [practice, setPractice] = useState<PracticeState | null>(null);
+  const [expectedInsurances, setExpectedInsurances] = useState<string[] | null>(null);
+  const [expectedPayments, setExpectedPayments] = useState<string[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -51,21 +58,37 @@ export function PracticeEditor() {
   useEffect(() => {
     void fetch("/api/cms/practice")
       .then((res) => res.json())
-      .then((data: PracticeState) => setPractice(data))
+      .then((data: PracticeState) => {
+        setPractice(data);
+        setExpectedInsurances(data.insurances ?? []);
+        setExpectedPayments(data.paymentMethods ?? []);
+      })
       .catch(() => setError("Failed to load practice details."));
   }, []);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!practice) return;
+    if (!practice || expectedInsurances == null || expectedPayments == null) return;
     setPending(true);
     setMessage(null);
     setError(null);
 
+    const confirmRemovedInsurances = expectedInsurances.filter(
+      (name) => !practice.insurances.includes(name),
+    );
+    const confirmRemovedPayments = expectedPayments.filter(
+      (name) => !practice.paymentMethods.includes(name),
+    );
     const res = await fetch("/api/cms/practice", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(practice),
+      body: JSON.stringify({
+        ...practice,
+        expectedInsurances,
+        confirmRemovedInsurances,
+        expectedPayments,
+        confirmRemovedPayments,
+      }),
     });
 
     setPending(false);
@@ -75,7 +98,10 @@ export function PracticeEditor() {
       return;
     }
 
-    setPractice((await res.json()) as PracticeState);
+    const saved = (await res.json()) as PracticeState;
+    setPractice(saved);
+    setExpectedInsurances(saved.insurances ?? []);
+    setExpectedPayments(saved.paymentMethods ?? []);
     setMessage("Practice details saved.");
   }
 
@@ -93,13 +119,39 @@ export function PracticeEditor() {
       <ListEditor
         label="Payment methods"
         values={practice.paymentMethods}
+        preserveExactLines
         onChange={(paymentMethods) => setPractice({ ...practice, paymentMethods })}
       />
+      {practice.paymentMethods.some(
+        (name) => !(PAYMENT_OPTIONS as readonly string[]).includes(name),
+      ) ? (
+        <p className="text-sm text-gold">
+          Outside the curated list:{" "}
+          {practice.paymentMethods
+            .filter((name) => !(PAYMENT_OPTIONS as readonly string[]).includes(name))
+            .join(", ")}
+          . These saved methods stay unless you delete the line. Deleting a line
+          removes that method. Editing other fields does not.
+        </p>
+      ) : null}
       <ListEditor
         label="Insurances"
         values={practice.insurances}
+        preserveExactLines
         onChange={(insurances) => setPractice({ ...practice, insurances })}
       />
+      {practice.insurances.some(
+        (name) => !(INSURANCE_OPTIONS as readonly string[]).includes(name),
+      ) ? (
+        <p className="text-sm text-gold">
+          Outside the curated list:{" "}
+          {practice.insurances
+            .filter((name) => !(INSURANCE_OPTIONS as readonly string[]).includes(name))
+            .join(", ")}
+          . These saved plans stay unless you delete the line. Deleting a line
+          removes that plan. Editing other fields does not.
+        </p>
+      ) : null}
       <ListEditor
         label="Therapy types"
         values={practice.therapyTypes}

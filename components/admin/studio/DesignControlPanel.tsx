@@ -220,7 +220,7 @@ function CompactPalettePicker({
                 {selected.label}
               </span>
               {selected.id === "forest-gold" ? (
-                <span className="text-[10px] font-medium uppercase tracking-wide text-gold/70">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-gold">
                   Default
                 </span>
               ) : null}
@@ -230,7 +230,7 @@ function CompactPalettePicker({
             </span>
           </span>
           <PaletteSwatches swatches={selected.swatches} label={selected.label} />
-          <span className="shrink-0 text-xs font-semibold text-gold/80">
+          <span className="shrink-0 text-xs font-semibold text-gold">
             {open ? "Hide" : "Change"}
           </span>
         </button>
@@ -390,12 +390,12 @@ function CompactFontPicker({
                 {selected.label}
               </span>
               {selected.id === "classic" ? (
-                <span className="text-[10px] font-medium uppercase tracking-wide text-gold/70">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-gold">
                   Default
                 </span>
               ) : null}
             </span>
-            <span className="text-xs font-semibold text-gold/80">
+            <span className="text-xs font-semibold text-gold">
               {open ? "Hide" : "Change"}
             </span>
           </span>
@@ -552,7 +552,7 @@ function SegmentedScaleControl<T extends string>({
         })}
       </div>
       {selected ? (
-        <p className="text-[11px] leading-snug text-sage-dark" aria-live="polite">
+        <p className="text-[11px] leading-snug text-sage-light" aria-live="polite">
           {selected.description}
         </p>
       ) : null}

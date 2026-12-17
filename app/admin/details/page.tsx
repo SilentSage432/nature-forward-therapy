@@ -22,14 +22,17 @@ export default async function AdminDetailsPage() {
     prisma.practiceDetail.findFirst({ orderBy: { createdAt: "asc" } }),
   ]);
 
+  const storedInsurances = insurances.map((item) => item.name);
   const activeInsurances =
-    insurances.length > 0
-      ? insurances.map((item) => item.name)
+    storedInsurances.length > 0
+      ? storedInsurances
       : FALLBACK_CONTENT.practice.insurances;
 
-  const activePayments = practice
-    ? asStringArray(practice.paymentMethods)
-    : FALLBACK_CONTENT.practice.paymentMethods;
+  const storedPayments = practice ? asStringArray(practice.paymentMethods) : [];
+  const activePayments =
+    storedPayments.length > 0
+      ? storedPayments
+      : FALLBACK_CONTENT.practice.paymentMethods;
 
   return (
     <div className="space-y-6">
@@ -44,7 +47,9 @@ export default async function AdminDetailsPage() {
       </div>
       <div className="rounded-2xl border border-sage-dark/30 bg-forest-soft/80 p-6">
         <DetailsForm
+          storedInsurances={storedInsurances}
           activeInsurances={activeInsurances}
+          storedPayments={storedPayments}
           activePayments={activePayments}
         />
       </div>

@@ -1,4 +1,8 @@
 import { resolveOptionalSnapshotContactField } from "@/lib/profile-contact";
+// NOTE: canonical-epoch imports `writeAuditLogTx` from this module. The cycle is
+// safe because both sides only call each other's exports at call time, never at
+// module-evaluation time.
+import { runHomepageCmsMutation } from "@/lib/homepage-studio/canonical-epoch";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 
@@ -37,18 +41,53 @@ function snapshot(value: unknown): string | null {
   }
 }
 
+function auditCreateData(input: WriteAuditInput) {
+  return {
+    userId: input.actor.id,
+    userEmail: input.actor.email,
+    action: input.action,
+    entity: input.entity,
+    entityId: input.entityId ?? null,
+    previousState: snapshot(input.previousState),
+    newState: snapshot(input.newState),
+  };
+}
+
+/**
+ * Minimal transaction client surface for durable in-TX audit writes.
+ * Compatible with Prisma interactive transaction clients.
+ */
+export type AuditTransactionClient = {
+  auditLog: {
+    create: (args: {
+      data: ReturnType<typeof auditCreateData>;
+    }) => Promise<unknown>;
+  };
+};
+
+/**
+ * Transaction-compatible audit writer for unified Studio publication.
+ *
+ * - Uses only the provided transaction client (never the global prisma singleton).
+ * - Propagates database failures so the surrounding transaction can roll back.
+ * - Does not swallow exceptions.
+ *
+ * Existing `writeAuditLog` remains best-effort for legacy callers.
+ */
+export async function writeAuditLogTx(
+  tx: AuditTransactionClient,
+  input: WriteAuditInput,
+): Promise<void> {
+  await tx.auditLog.create({
+    data: auditCreateData(input),
+  });
+}
+
+/** Best-effort audit helper for legacy CMS/ops paths. Failures are logged only. */
 export async function writeAuditLog(input: WriteAuditInput): Promise<void> {
   try {
     await prisma.auditLog.create({
-      data: {
-        userId: input.actor.id,
-        userEmail: input.actor.email,
-        action: input.action,
-        entity: input.entity,
-        entityId: input.entityId ?? null,
-        previousState: snapshot(input.previousState),
-        newState: snapshot(input.newState),
-      },
+      data: auditCreateData(input),
     });
   } catch (error) {
     console.error("[audit-log]", error);
@@ -159,7 +198,17 @@ export async function rollbackAuditLog(
       return { ok: false, message: "Missing entity id for rollback." };
     }
 
+    let priorNew: unknown = null;
+    if (log.newState) {
+      try {
+        priorNew = JSON.parse(log.newState);
+      } catch {
+        priorNew = null;
+      }
+    }
+
     let restored: unknown = null;
+    let rollbackAuditWritten = false;
 
     switch (log.entity) {
       case "BlogPost": {
@@ -258,10 +307,30 @@ export async function rollbackAuditLog(
           }
         }
 
-        restored = await prisma.practitionerProfile.update({
-          where: { id: entityId },
-          data: updateData,
+        // H5.4: canonical homepage write → shared mutation contract (advisory
+        // lock, epoch bump when enabled, durable ROLLBACK audit in the same TX).
+        const profileId = entityId;
+        const { data: profileRestored } = await runHomepageCmsMutation({
+          actor,
+          run: async (tx) => {
+            await tx.$executeRaw`
+              SELECT 1 FROM "PractitionerProfile" WHERE "id" = ${profileId} FOR UPDATE
+            `;
+            return tx.practitionerProfile.update({
+              where: { id: profileId },
+              data: updateData,
+            });
+          },
+          resolveAudit: (updated) => ({
+            action: "ROLLBACK",
+            entity: log.entity,
+            entityId: profileId,
+            previousState: priorNew,
+            newState: updated,
+          }),
         });
+        restored = profileRestored;
+        rollbackAuditWritten = true;
         break;
       }
       case "AnnouncementBanner": {
@@ -309,43 +378,68 @@ export async function rollbackAuditLog(
           return { ok: false, message: "Missing PracticeDetail id." };
         }
         const data = stripMeta(snapshot);
-        restored = await prisma.practiceDetail.update({
-          where: { id: entityId },
-          data: {
-            expertise: (data.expertise as object) ?? [],
-            paymentMethods: (data.paymentMethods as object) ?? [],
-            therapyTypes: (data.therapyTypes as object) ?? [],
-            processSteps: (data.processSteps as object) ?? [],
-          },
-        });
+        // H5.4: canonical homepage write → shared mutation contract. The
+        // insurance collection is replaced atomically with the practice row.
+        const practiceId = entityId;
+        const practiceData = {
+          expertise: (data.expertise as object) ?? [],
+          paymentMethods: (data.paymentMethods as object) ?? [],
+          therapyTypes: (data.therapyTypes as object) ?? [],
+          processSteps: (data.processSteps as object) ?? [],
+        };
+        const insuranceRows = Array.isArray(previous.insurances)
+          ? previous.insurances
+              .map((row, index) => {
+                if (typeof row === "string") {
+                  return { name: row, sortOrder: index };
+                }
+                if (row && typeof row === "object" && "name" in row) {
+                  return {
+                    name: String((row as { name: unknown }).name),
+                    sortOrder:
+                      typeof (row as { sortOrder?: unknown }).sortOrder ===
+                      "number"
+                        ? (row as { sortOrder: number }).sortOrder
+                        : index,
+                  };
+                }
+                return null;
+              })
+              .filter((row): row is { name: string; sortOrder: number } =>
+                Boolean(row?.name),
+              )
+          : null;
 
-        // Restore insurance list when snapshot includes it.
-        if (Array.isArray(previous.insurances)) {
-          await prisma.insurance.deleteMany();
-          const rows = previous.insurances
-            .map((row, index) => {
-              if (typeof row === "string") {
-                return { name: row, sortOrder: index };
+        const { data: practiceRestored } = await runHomepageCmsMutation({
+          actor,
+          run: async (tx) => {
+            await tx.$executeRaw`
+              SELECT 1 FROM "PracticeDetail" WHERE "id" = ${practiceId} FOR UPDATE
+            `;
+            const updated = await tx.practiceDetail.update({
+              where: { id: practiceId },
+              data: practiceData,
+            });
+
+            // Restore insurance list only when the snapshot includes it.
+            if (insuranceRows) {
+              await tx.insurance.deleteMany();
+              if (insuranceRows.length > 0) {
+                await tx.insurance.createMany({ data: insuranceRows });
               }
-              if (row && typeof row === "object" && "name" in row) {
-                return {
-                  name: String((row as { name: unknown }).name),
-                  sortOrder:
-                    typeof (row as { sortOrder?: unknown }).sortOrder ===
-                    "number"
-                      ? (row as { sortOrder: number }).sortOrder
-                      : index,
-                };
-              }
-              return null;
-            })
-            .filter((row): row is { name: string; sortOrder: number } =>
-              Boolean(row?.name),
-            );
-          if (rows.length > 0) {
-            await prisma.insurance.createMany({ data: rows });
-          }
-        }
+            }
+            return updated;
+          },
+          resolveAudit: (updated) => ({
+            action: "ROLLBACK",
+            entity: log.entity,
+            entityId: practiceId,
+            previousState: priorNew,
+            newState: updated,
+          }),
+        });
+        restored = practiceRestored;
+        rollbackAuditWritten = true;
         break;
       }
       default:
@@ -355,23 +449,17 @@ export async function rollbackAuditLog(
         };
     }
 
-    let priorNew: unknown = null;
-    if (log.newState) {
-      try {
-        priorNew = JSON.parse(log.newState);
-      } catch {
-        priorNew = null;
-      }
+    // Canonical homepage entities audit inside their mutation transaction.
+    if (!rollbackAuditWritten) {
+      await writeAuditLog({
+        actor,
+        action: "ROLLBACK",
+        entity: log.entity,
+        entityId,
+        previousState: priorNew,
+        newState: restored,
+      });
     }
-
-    await writeAuditLog({
-      actor,
-      action: "ROLLBACK",
-      entity: log.entity,
-      entityId,
-      previousState: priorNew,
-      newState: restored,
-    });
 
     return {
       ok: true,

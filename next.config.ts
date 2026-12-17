@@ -56,6 +56,13 @@ const nextConfig: NextConfig = {
         headers: studioPreviewFrameHeaders,
       },
       {
+        // NFT-STUDIO-009-H5: same SAMEORIGIN-only framing for the flag-gated
+        // Homepage Studio document frame. The route itself 404s unless
+        // HOMEPAGE_STUDIO_PRIVATE_PREVIEW=1 and requires an Editor session.
+        source: "/admin/studio/preview-frame/document",
+        headers: studioPreviewFrameHeaders,
+      },
+      {
         source: "/images/hero/:path*",
         headers: [
           {
