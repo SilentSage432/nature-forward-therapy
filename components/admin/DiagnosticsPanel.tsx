@@ -8,6 +8,7 @@ type ProbeResult = {
   label: string;
   url: string;
   ok: boolean;
+  availability?: "reachable" | "unreachable" | "not-configured";
   status: number | null;
   statusCode: number | null;
   latency: number | null;
@@ -82,6 +83,7 @@ export function DiagnosticsPanel() {
           {checks.map((check) => {
             const status = check.status ?? check.statusCode;
             const latency = check.latency ?? check.latencyMs;
+            const notConfigured = check.availability === "not-configured";
             return (
               <li
                 key={check.id}
@@ -93,28 +95,36 @@ export function DiagnosticsPanel() {
                       <Activity className="h-4 w-4 shrink-0 text-gold" />
                       {check.label}
                     </p>
-                    <a
-                      href={check.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-1 block break-all text-xs text-sage-dark hover:text-gold"
-                    >
-                      {check.url}
-                    </a>
+                    {check.url ? (
+                      <a
+                        href={check.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 block break-all text-xs text-sage-dark hover:text-gold"
+                      >
+                        {check.url}
+                      </a>
+                    ) : null}
                   </div>
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
-                      check.ok
-                        ? "bg-emerald-400/15 text-emerald-300"
-                        : "bg-red-400/15 text-red-300"
+                      notConfigured
+                        ? "bg-sage-dark/40 text-sage-light"
+                        : check.ok
+                          ? "bg-emerald-400/15 text-emerald-300"
+                          : "bg-red-400/15 text-red-300"
                     }`}
                   >
-                    {check.ok ? "OK" : "Fail"}
+                    {notConfigured ? "Not configured" : check.ok ? "OK" : "Fail"}
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-sage-light">
-                  {status !== null ? `HTTP ${status}` : check.error ?? "No response"}
-                  {latency !== null ? ` · ${latency} ms` : ""}
+                  {notConfigured
+                    ? "Not configured"
+                    : status !== null
+                      ? `HTTP ${status}`
+                      : check.error ?? "No response"}
+                  {!notConfigured && latency !== null ? ` · ${latency} ms` : ""}
                 </p>
               </li>
             );

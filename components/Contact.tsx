@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { AtmosphereGlow } from "@/components/AtmosphereGlow";
 import { BotanicalLine } from "@/components/BotanicalLine";
+import { configuredHeadwayUrl } from "@/lib/headway-url";
 import { toTelHref } from "@/lib/profile-contact";
 import type { SiteContent } from "@/lib/types";
 
@@ -14,6 +15,7 @@ export function Contact({ profile, processSteps }: ContactProps) {
   const phone = profile.phone?.trim() || null;
   const fax = profile.fax?.trim() || null;
   const publicEmail = profile.publicEmail?.trim() || null;
+  const headwayUrl = configuredHeadwayUrl(profile.headwayUrl);
   const hasContactInfo = Boolean(location || phone || fax || publicEmail);
 
   return (
@@ -127,14 +129,16 @@ export function Contact({ profile, processSteps }: ContactProps) {
               >
                 Psychology Today
               </a>
-              <a
-                href={profile.headwayUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-gold site-accent-fg rounded-lg px-6 py-4 text-center font-heading font-semibold"
-              >
-                Headway
-              </a>
+              {headwayUrl ? (
+                <a
+                  href={headwayUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-gold site-accent-fg rounded-lg px-6 py-4 text-center font-heading font-semibold"
+                >
+                  Headway
+                </a>
+              ) : null}
             </div>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { configuredHeadwayUrl } from "@/lib/headway-url";
 import { prisma } from "@/lib/prisma";
 
 export type ActivityItem = {
@@ -13,6 +14,11 @@ export type ExternalLinkCheck = {
   label: string;
   url: string;
   ok: boolean;
+  /**
+   * `not-configured` means the probe was skipped. `ok` is false in that case
+   * so callers must not treat it as a failed connection.
+   */
+  availability?: "reachable" | "unreachable" | "not-configured";
   statusCode: number | null;
   latencyMs: number | null;
   error?: string;
@@ -312,11 +318,13 @@ async function probeUrl(
         signal: controller.signal,
         headers: LINK_PROBE_HEADERS,
       });
+      const ok = isReachableProbe(res.status, res.headers);
       return {
         id,
         label,
         url,
-        ok: isReachableProbe(res.status, res.headers),
+        ok,
+        availability: ok ? "reachable" : "unreachable",
         statusCode: res.status,
         latencyMs: Math.round(performance.now() - started),
       };
@@ -329,11 +337,25 @@ async function probeUrl(
       label,
       url,
       ok: false,
+      availability: "unreachable",
       statusCode: null,
       latencyMs: Math.round(performance.now() - started),
       error: error instanceof Error ? error.message : "Request failed",
     };
   }
+}
+
+/** Probe was skipped because Headway has no usable URL. Not a connection failure. */
+export function absentHeadwayExternalLinkCheck(): ExternalLinkCheck {
+  return {
+    id: "headway",
+    label: "Headway booking",
+    url: "",
+    ok: false,
+    availability: "not-configured",
+    statusCode: null,
+    latencyMs: null,
+  };
 }
 
 export async function checkExternalLinks(): Promise<ExternalLinkCheck[]> {
@@ -342,13 +364,15 @@ export async function checkExternalLinks(): Promise<ExternalLinkCheck[]> {
     select: { headwayUrl: true },
   });
 
-  const headwayUrl =
-    profile?.headwayUrl ||
-    "https://headway.co";
+  const headwayUrl = configuredHeadwayUrl(profile?.headwayUrl);
   const webmailUrl = "https://privateemail.com";
 
+  const headwayCheck: Promise<ExternalLinkCheck> = headwayUrl
+    ? probeUrl("headway", "Headway booking", headwayUrl)
+    : Promise.resolve(absentHeadwayExternalLinkCheck());
+
   return Promise.all([
-    probeUrl("headway", "Headway booking", headwayUrl),
+    headwayCheck,
     probeUrl("webmail", "Practice webmail", webmailUrl),
   ]);
 }

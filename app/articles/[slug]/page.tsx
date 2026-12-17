@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ArticleBody } from "@/components/articles/ArticleBody";
+import { ArticleHeadwayCta } from "@/components/articles/ArticleHeadwayCta";
 import { ShareButtons } from "@/components/articles/ShareButtons";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
@@ -142,14 +143,7 @@ export default async function ArticleReadingPage({ params }: ArticlePageProps) {
               If these reflections resonate, you are welcome to book a
               consultation and explore whether we might work well together.
             </p>
-            <a
-              href={content.profile.headwayUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-gold mt-6 inline-flex items-center justify-center rounded-lg px-5 py-3 font-heading text-sm font-semibold"
-            >
-              Book a Consultation on Headway
-            </a>
+            <ArticleHeadwayCta headwayUrl={content.profile.headwayUrl} />
           </aside>
         </article>
       </main>

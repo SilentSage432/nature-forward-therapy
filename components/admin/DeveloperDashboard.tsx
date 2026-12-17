@@ -224,7 +224,9 @@ export function DeveloperDashboard({
             </div>
           </div>
           <ul className="space-y-3">
-            {externalLinks.map((link) => (
+            {externalLinks.map((link) => {
+              const notConfigured = link.availability === "not-configured";
+              return (
               <li
                 key={link.id}
                 className="rounded-lg border border-sage-dark/20 bg-forest/40 px-3 py-3"
@@ -234,33 +236,42 @@ export function DeveloperDashboard({
                     <p className="font-heading text-sm font-semibold text-body-text">
                       {link.label}
                     </p>
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-1 block break-all text-xs text-sage-dark hover:text-gold"
-                    >
-                      {link.url}
-                    </a>
+                    {link.url ? (
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 block break-all text-xs text-sage-dark hover:text-gold"
+                      >
+                        {link.url}
+                      </a>
+                    ) : null}
                   </div>
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
-                      link.ok
-                        ? "bg-emerald-400/15 text-emerald-300"
-                        : "bg-red-400/15 text-red-300"
+                      notConfigured
+                        ? "bg-sage-dark/40 text-sage-light"
+                        : link.ok
+                          ? "bg-emerald-400/15 text-emerald-300"
+                          : "bg-red-400/15 text-red-300"
                     }`}
                   >
-                    {link.ok ? "Reachable" : "Down"}
+                    {notConfigured ? "Not configured" : link.ok ? "Reachable" : "Down"}
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-sage-dark">
-                  {link.statusCode !== null
-                    ? `HTTP ${link.statusCode}`
-                    : link.error ?? "No response"}
-                  {link.latencyMs !== null ? ` · ${link.latencyMs} ms` : ""}
+                  {notConfigured
+                    ? "Not configured"
+                    : link.statusCode !== null
+                      ? `HTTP ${link.statusCode}`
+                      : link.error ?? "No response"}
+                  {!notConfigured && link.latencyMs !== null
+                    ? ` · ${link.latencyMs} ms`
+                    : ""}
                 </p>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </article>
       </div>

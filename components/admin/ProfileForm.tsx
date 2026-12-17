@@ -196,14 +196,15 @@ export function ProfileForm({ initial }: ProfileFormProps) {
               htmlFor="headwayUrl"
               className="mb-2 block text-sm text-sage-light"
             >
-              Headway Booking URL
+              Headway Booking URL{" "}
+              <span className="text-sage-dark">(optional)</span>
             </label>
             <input
               id="headwayUrl"
               name="headwayUrl"
               type="url"
-              required
               defaultValue={initial.headwayUrl}
+              placeholder="Leave blank to remove Headway"
               className={fieldClass}
             />
           </div>

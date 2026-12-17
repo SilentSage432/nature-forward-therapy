@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { configuredHeadwayUrl } from "@/lib/headway-url";
 import { prisma } from "@/lib/prisma";
 import { isDeveloper } from "@/lib/rbac";
 
@@ -8,6 +9,8 @@ type ProbeResult = {
   label: string;
   url: string;
   ok: boolean;
+  /** Skipped probe. `ok` is false and must not be shown as a connection failure. */
+  availability?: "reachable" | "unreachable" | "not-configured";
   status: number | null;
   statusCode: number | null;
   latency: number | null;
@@ -63,6 +66,7 @@ async function probe(
         label,
         url,
         ok,
+        availability: ok ? "reachable" : "unreachable",
         status: res.status,
         statusCode: res.status,
         latency,
@@ -84,6 +88,7 @@ async function probe(
       label,
       url,
       ok: false,
+      availability: "unreachable",
       status: null,
       statusCode: null,
       latency,
@@ -100,14 +105,16 @@ export async function GET() {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    let headwayUrl = "https://headway.co";
+    let headwayUrl: string | null = null;
+    let headwayKnown = false;
     let psychologyTodayUrl = "https://www.psychologytoday.com";
     try {
       const profile = await prisma.practitionerProfile.findFirst({
         orderBy: { createdAt: "asc" },
         select: { headwayUrl: true, psychologyTodayUrl: true },
       });
-      if (profile?.headwayUrl) headwayUrl = profile.headwayUrl;
+      headwayKnown = true;
+      headwayUrl = configuredHeadwayUrl(profile?.headwayUrl);
       if (profile?.psychologyTodayUrl) {
         psychologyTodayUrl = profile.psychologyTodayUrl;
       }
@@ -115,8 +122,24 @@ export async function GET() {
       console.error("[diagnostics] profile lookup", error);
     }
 
+    const headwayCheck: Promise<ProbeResult> =
+      headwayKnown && headwayUrl
+        ? probe("headway", "Headway booking", headwayUrl)
+        : Promise.resolve({
+            id: "headway",
+            label: "Headway booking",
+            url: "",
+            ok: false,
+            availability: headwayKnown ? "not-configured" : "unreachable",
+            status: null,
+            statusCode: null,
+            latency: null,
+            latencyMs: null,
+            error: headwayKnown ? undefined : "Could not read profile",
+          });
+
     const checks = await Promise.all([
-      probe("headway", "Headway booking", headwayUrl),
+      headwayCheck,
       probe("psychology-today", "Psychology Today", psychologyTodayUrl),
       probe("webmail", "Practice webmail", "https://privateemail.com"),
     ]);

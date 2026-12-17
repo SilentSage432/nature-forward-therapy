@@ -11,6 +11,7 @@ import {
   optionalPublicEmailSchema,
 } from "@/lib/profile-contact";
 import { prisma } from "@/lib/prisma";
+import { optionalHeadwayUrlSchema } from "@/lib/headway-url";
 import { revalidatePublicSurfaces } from "@/lib/public-cache";
 import { isEditor } from "@/lib/rbac";
 
@@ -23,7 +24,7 @@ const profileSchema = z.object({
   phone: optionalPhoneSchema,
   fax: optionalFaxSchema,
   publicEmail: optionalPublicEmailSchema,
-  headwayUrl: z.string().url(),
+  headwayUrl: optionalHeadwayUrlSchema,
   psychologyTodayUrl: z.string().url(),
 });
 
