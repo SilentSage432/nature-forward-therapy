@@ -6,9 +6,17 @@ import {
   HOMEPAGE_STUDIO_ADVISORY_LOCK_KEY,
   HomepageCanonicalEpochError,
   acquireHomepageCanonicalEpochLock,
+  acquireHomepageStudioAdvisoryLock,
   type HomepageCmsTx,
 } from "@/lib/homepage-studio/canonical-epoch";
 import { CanonicalContentIncompatibleError } from "@/lib/homepage-studio/canonical-compat";
+import {
+  fingerprintVersionedHomepageStudioDocument,
+  parseHomepageStudioDocumentByVersion,
+  parseHomepageStudioDocumentV2,
+  readHomepageStudioSchemaVersion,
+  type HomepageStudioDocumentV2,
+} from "@/lib/homepage-studio/document-version";
 import {
   fingerprintHomepageStudioContent,
 } from "@/lib/homepage-studio/fingerprint";
@@ -30,7 +38,11 @@ import {
   type HomepageStudioWorkspaceInvalid,
   type StudioActor,
   type StudioOperationResult,
+  type VersionedDraftOperationResult,
+  type VersionedHomepageStudioDraft,
 } from "@/lib/homepage-studio/types";
+
+const SAVE_V2_AUDIT_ACTION = "SAVE_HOMEPAGE_STUDIO_DRAFT_V2";
 
 function toIso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
@@ -75,6 +87,43 @@ function unsupportedContentResult(
   };
 }
 
+const VERSION_2_DRAFT_PROTECTED =
+  "This Homepage Studio draft is version 2. The version 1 editor left it unchanged.";
+
+function isVersion2Draft(draftJson: unknown): boolean {
+  if (!draftJson || typeof draftJson !== "object" || Array.isArray(draftJson)) {
+    return false;
+  }
+  return (draftJson as { schemaVersion?: unknown }).schemaVersion === 2;
+}
+
+function protectedVersion2Draft(row: {
+  draftJson: unknown;
+  draftRevision: number;
+  publishedRevision: number;
+  baselineCanonicalEpoch: number;
+  baselineContentFingerprint: string;
+  draftUpdatedAt: Date | null;
+  draftUpdatedByEmail: string | null;
+}): StudioOperationResult<never> {
+  const invalid: HomepageStudioWorkspaceInvalid = {
+    draftRevision: row.draftRevision,
+    publishedRevision: row.publishedRevision,
+    baselineCanonicalEpoch: row.baselineCanonicalEpoch,
+    baselineContentFingerprint: row.baselineContentFingerprint,
+    draftUpdatedAt: toIso(row.draftUpdatedAt),
+    draftUpdatedByEmail: row.draftUpdatedByEmail,
+    draftValid: false,
+    rawDraftJson: row.draftJson,
+  };
+  return {
+    ok: false,
+    code: "DRAFT_UPGRADED",
+    message: VERSION_2_DRAFT_PROTECTED,
+    data: invalid,
+  };
+}
+
 function mapWorkspaceRow(row: {
   draftJson: unknown;
   draftRevision: number;
@@ -87,6 +136,10 @@ function mapWorkspaceRow(row: {
   publishedByEmail: string | null;
   lastPublishedDocumentJson: unknown;
 }): StudioOperationResult<HomepageStudioWorkspace | HomepageStudioWorkspaceInvalid> {
+  if (isVersion2Draft(row.draftJson)) {
+    return protectedVersion2Draft(row);
+  }
+
   const parsed = parseHomepageStudioDocument(row.draftJson);
   if (!parsed.ok) {
     const invalid: HomepageStudioWorkspaceInvalid = {
@@ -225,6 +278,8 @@ export async function ensureHomepageStudioWorkspace(
           draftJson: asJson(baseline.document),
           draftRevision: 0,
           publishedRevision: 0,
+          // New workspaces have never published buttons. Saves do not write this.
+          buttonPublicationGeneration: 0,
           baselineCanonicalEpoch: baseline.baselineCanonicalEpoch,
           baselineContentFingerprint: baseline.baselineContentFingerprint,
           draftUpdatedAt: new Date(),
@@ -353,6 +408,131 @@ export async function loadHomepageStudioWorkspace(
   }
 }
 
+function preservedDraftData(row: {
+  draftJson: unknown;
+  draftRevision: number;
+  publishedRevision: number;
+  baselineCanonicalEpoch: number;
+  baselineContentFingerprint: string;
+  draftUpdatedAt: Date | null;
+  draftUpdatedByEmail: string | null;
+  issues?: string[];
+}): HomepageStudioWorkspaceInvalid {
+  return {
+    draftRevision: row.draftRevision,
+    publishedRevision: row.publishedRevision,
+    baselineCanonicalEpoch: row.baselineCanonicalEpoch,
+    baselineContentFingerprint: row.baselineContentFingerprint,
+    draftUpdatedAt: toIso(row.draftUpdatedAt),
+    draftUpdatedByEmail: row.draftUpdatedByEmail,
+    draftValid: false,
+    issues: row.issues,
+    rawDraftJson: row.draftJson,
+  };
+}
+
+/**
+ * Load the stored draft as version 1 or version 2.
+ * Does not upgrade, project links, or write. The version 1 workspace loader
+ * still refuses version 2 so the canvas cannot receive it as a version 1 document.
+ */
+export async function loadVersionedHomepageStudioDraft(
+  actor: StudioActor | null | undefined,
+): Promise<VersionedDraftOperationResult<VersionedHomepageStudioDraft>> {
+  if (!requireActor(actor)) return unauthorized();
+
+  try {
+    const row = await prisma.homepageStudioState.findUnique({
+      where: { key: HOMEPAGE_STUDIO_STATE_KEY },
+    });
+    if (!row) {
+      return {
+        ok: false,
+        code: "NOT_FOUND",
+        message:
+          "Homepage Studio workspace does not exist yet. Call ensureHomepageStudioWorkspace first.",
+      };
+    }
+
+    const version = readHomepageStudioSchemaVersion(row.draftJson);
+    if (!version.ok) {
+      const unsupported = version.reason.includes("is not supported");
+      return {
+        ok: false,
+        code: unsupported ? "UNSUPPORTED_SCHEMA_VERSION" : "INVALID_DRAFT",
+        message: version.reason,
+        data: preservedDraftData(row),
+      };
+    }
+
+    const parsed = parseHomepageStudioDocumentByVersion(row.draftJson);
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        code: "INVALID_DRAFT",
+        message: parsed.reason,
+        issues: parsed.issues,
+        data: preservedDraftData({ ...row, issues: parsed.issues }),
+      };
+    }
+
+    const draftFingerprint = fingerprintVersionedHomepageStudioDocument(parsed.document);
+    const meta = {
+      draftRevision: row.draftRevision,
+      publishedRevision: row.publishedRevision,
+      baselineCanonicalEpoch: row.baselineCanonicalEpoch,
+      baselineContentFingerprint: row.baselineContentFingerprint,
+      draftFingerprint,
+      draftUpdatedAt: toIso(row.draftUpdatedAt),
+      draftUpdatedByEmail: row.draftUpdatedByEmail,
+    };
+
+    if (parsed.document.schemaVersion === 1) {
+      const contentFingerprint = fingerprintHomepageStudioContent(parsed.document.content);
+      if (contentFingerprint !== draftFingerprint) {
+        return {
+          ok: false,
+          code: "ERROR",
+          message:
+            "Version 1 draft fingerprint did not match the stored content fingerprint. Nothing was written.",
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          schemaVersion: 1,
+          document: parsed.document,
+          ...meta,
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        schemaVersion: 2,
+        document: parsed.document,
+        ...meta,
+      },
+    };
+  } catch (error) {
+    if (isMissingRelationError(error)) {
+      return {
+        ok: false,
+        code: "TABLES_MISSING",
+        message:
+          "Homepage Studio tables are missing. Apply H0 SQL before using the private draft service.",
+      };
+    }
+    console.error("[homepage-studio-load-versioned]", error);
+    return {
+      ok: false,
+      code: "ERROR",
+      message: "Unable to load Homepage Studio draft.",
+    };
+  }
+}
+
 /**
  * Persist a private HomepageStudioDocument draft.
  * Does not refresh baseline epoch/fingerprint (external CMS drift remains detectable).
@@ -396,6 +576,10 @@ export async function saveHomepageStudioDraft(input: {
           code: "NOT_FOUND" as const,
           message: "Homepage Studio workspace was not found.",
         };
+      }
+
+      if (isVersion2Draft(current.draftJson)) {
+        return protectedVersion2Draft(current);
       }
 
       if (current.draftRevision !== input.expectedDraftRevision) {
@@ -496,8 +680,241 @@ export async function saveHomepageStudioDraft(input: {
 }
 
 /**
- * Explicit reset of the persisted private draft from live CMS + design source rule.
- * Refreshes baseline epoch/fingerprint. Never mutates public CMS or published design.
+ * Persist a version 2 draft. Does not upgrade a version 1 draft, downgrade a
+ * version 2 draft, write link tables, or change profile URLs.
+ * The expected fingerprint is the version 2 hash of the stored draft.
+ */
+export async function saveVersionedHomepageStudioDraft(input: {
+  actor: StudioActor | null | undefined;
+  document: unknown;
+  expectedDraftRevision: number;
+  expectedDraftFingerprint: string;
+}): Promise<
+  VersionedDraftOperationResult<{
+    schemaVersion: 2;
+    document: HomepageStudioDocumentV2;
+    draftRevision: number;
+    draftFingerprint: string;
+    publishedRevision: number;
+    baselineCanonicalEpoch: number;
+    baselineContentFingerprint: string;
+  }>
+> {
+  if (!requireActor(input.actor)) return unauthorized();
+  if (!Number.isInteger(input.expectedDraftRevision) || input.expectedDraftRevision < 0) {
+    return {
+      ok: false,
+      code: "CONFLICT",
+      message: "Expected draft revision must be a whole number.",
+    };
+  }
+
+  const requested = parseHomepageStudioDocumentV2(input.document);
+  if (!requested.ok || requested.document.schemaVersion !== 2) {
+    const asVersion1 = parseHomepageStudioDocument(input.document);
+    if (asVersion1.ok) {
+      return {
+        ok: false,
+        code: "VERSION_MISMATCH",
+        message: "Version 2 save accepts only a version 2 document. Nothing was written.",
+        requestedSchemaVersion: 1,
+      };
+    }
+    return {
+      ok: false,
+      code: "INVALID_DOCUMENT",
+      message: requested.ok
+        ? "Version 2 save did not accept this document. Nothing was written."
+        : requested.reason,
+      issues: requested.ok ? undefined : requested.issues,
+    };
+  }
+  if (
+    typeof input.expectedDraftFingerprint !== "string" ||
+    input.expectedDraftFingerprint.trim() === ""
+  ) {
+    return {
+      ok: false,
+      code: "STALE_FINGERPRINT",
+      message: "Expected draft fingerprint is missing. Nothing was written.",
+    };
+  }
+
+  const actor = input.actor;
+  const document = requested.document;
+
+  try {
+    const result = await prisma.$transaction(
+      async (tx) => {
+      await acquireHomepageStudioAdvisoryLock(tx);
+
+      const current = await tx.homepageStudioState.findUnique({
+        where: { key: HOMEPAGE_STUDIO_STATE_KEY },
+      });
+      if (!current) {
+        return {
+          ok: false as const,
+          code: "NOT_FOUND" as const,
+          message: "Homepage Studio workspace was not found.",
+        };
+      }
+
+      const storedVersion = readHomepageStudioSchemaVersion(current.draftJson);
+      if (!storedVersion.ok) {
+        return {
+          ok: false as const,
+          code: storedVersion.reason.includes("is not supported")
+            ? ("UNSUPPORTED_SCHEMA_VERSION" as const)
+            : ("INVALID_DRAFT" as const),
+          message: storedVersion.reason,
+          data: preservedDraftData(current),
+        };
+      }
+      if (storedVersion.schemaVersion === 1) {
+        return {
+          ok: false as const,
+          code: "VERSION_MISMATCH" as const,
+          message:
+            "The stored draft is version 1. Version 2 save does not upgrade it. Nothing was written.",
+          storedSchemaVersion: 1 as const,
+          requestedSchemaVersion: 2 as const,
+        };
+      }
+
+      const stored = parseHomepageStudioDocumentV2(current.draftJson);
+      if (!stored.ok || stored.document.schemaVersion !== 2) {
+        return {
+          ok: false as const,
+          code: "INVALID_DRAFT" as const,
+          message: stored.ok
+            ? "Stored draft was not a version 2 document. Nothing was written."
+            : stored.reason,
+          issues: stored.ok ? undefined : stored.issues,
+          data: preservedDraftData({
+            ...current,
+            issues: stored.ok ? undefined : stored.issues,
+          }),
+        };
+      }
+
+      if (current.draftRevision !== input.expectedDraftRevision) {
+        return {
+          ok: false as const,
+          code: "CONFLICT" as const,
+          message:
+            "Draft was updated elsewhere. Keep your local unsaved edits, reload the saved draft to compare, then save again.",
+          expectedDraftRevision: input.expectedDraftRevision,
+          actualDraftRevision: current.draftRevision,
+        };
+      }
+
+      const storedFingerprint = fingerprintVersionedHomepageStudioDocument(stored.document);
+      if (storedFingerprint !== input.expectedDraftFingerprint) {
+        return {
+          ok: false as const,
+          code: "STALE_FINGERPRINT" as const,
+          message:
+            "The saved draft changed after it was reviewed. Nothing was written.",
+        };
+      }
+
+      const nextRevision = current.draftRevision + 1;
+      const nextFingerprint = fingerprintVersionedHomepageStudioDocument(document);
+      const updatedCount = await tx.homepageStudioState.updateMany({
+        where: {
+          key: HOMEPAGE_STUDIO_STATE_KEY,
+          draftRevision: input.expectedDraftRevision,
+        },
+        data: {
+          draftJson: asJson(document),
+          draftRevision: nextRevision,
+          draftUpdatedAt: new Date(),
+          draftUpdatedById: actor.id,
+          draftUpdatedByEmail: actor.email,
+        },
+      });
+      if (updatedCount.count !== 1) {
+        const raced = await tx.homepageStudioState.findUnique({
+          where: { key: HOMEPAGE_STUDIO_STATE_KEY },
+        });
+        return {
+          ok: false as const,
+          code: "CONFLICT" as const,
+          message:
+            "Draft was updated elsewhere. Keep your local unsaved edits, reload the saved draft to compare, then save again.",
+          expectedDraftRevision: input.expectedDraftRevision,
+          actualDraftRevision: raced?.draftRevision,
+        };
+      }
+
+      await writeAuditLogTx(tx, {
+        actor,
+        action: SAVE_V2_AUDIT_ACTION,
+        entity: "HomepageStudioState",
+        entityId: HOMEPAGE_STUDIO_STATE_KEY,
+        previousState: {
+          schemaVersion: 2,
+          draftRevision: current.draftRevision,
+          draftFingerprint: storedFingerprint,
+          draftJson: current.draftJson,
+        },
+        newState: {
+          schemaVersion: 2,
+          draftRevision: nextRevision,
+          draftFingerprint: nextFingerprint,
+          draftJson: document,
+        },
+      });
+
+      return {
+        ok: true as const,
+        data: {
+          schemaVersion: 2 as const,
+          document,
+          draftRevision: nextRevision,
+          draftFingerprint: nextFingerprint,
+          publishedRevision: current.publishedRevision,
+          baselineCanonicalEpoch: current.baselineCanonicalEpoch,
+          baselineContentFingerprint: current.baselineContentFingerprint,
+        },
+      };
+    },
+      { timeout: 20_000, maxWait: 10_000 },
+    );
+
+    if (!result.ok) return result;
+
+    return {
+      ok: true,
+      data: result.data,
+      message: "Homepage Studio version 2 private draft saved. Live website unchanged.",
+    };
+  } catch (error) {
+    if (isMissingRelationError(error)) {
+      return {
+        ok: false,
+        code: "TABLES_MISSING",
+        message:
+          "Homepage Studio tables are missing. Apply H0 SQL before saving drafts.",
+      };
+    }
+    console.error("[homepage-studio-save-v2]", error);
+    return {
+      ok: false,
+      code: "ERROR",
+      message: "Unable to save Homepage Studio draft.",
+    };
+  }
+}
+
+/**
+ * Explicit reset of a version 1 private draft from live CMS and design.
+ * Refreshes baseline epoch and fingerprint. Does not mutate public CMS or published design.
+ *
+ * Version 2 is refused. Content and design have a live source. The draft's
+ * links do not: projecting the profile columns again would discard link edits
+ * that exist only in the document, and the link tables are not a draft source.
+ * Reset leaves a version 2 draft unchanged.
  */
 export async function resetHomepageStudioDraftFromLive(input: {
   actor: StudioActor | null | undefined;
@@ -536,6 +953,10 @@ export async function resetHomepageStudioDraftFromLive(input: {
           code: "NOT_FOUND" as const,
           message: "Homepage Studio workspace was not found.",
         };
+      }
+
+      if (isVersion2Draft(current.draftJson)) {
+        return protectedVersion2Draft(current);
       }
 
       if (current.draftRevision !== input.expectedDraftRevision) {

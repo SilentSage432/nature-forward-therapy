@@ -6,6 +6,10 @@ import { Navbar } from "@/components/Navbar";
 import { Specialties } from "@/components/Specialties";
 import { SiteTheme } from "@/components/site/SiteTheme";
 import type { AnnouncementBannerData } from "@/lib/articles";
+import {
+  publishedButtonsOnSurface,
+  type PublishedButtonsRead,
+} from "@/lib/public-booking-buttons";
 import { PUBLIC_MAIN_CONTENT_ID } from "@/lib/site-design/public-keyboard";
 import type { PublishedPresentationConfig } from "@/lib/site-design/resolve-published";
 import type { SiteContent } from "@/lib/types";
@@ -23,6 +27,11 @@ export type HomePresentationProps = {
    * applied here yet — section markup stays fixed for visual parity.
    */
   presentation?: PublishedPresentationConfig | null;
+  /**
+   * One homepage publication read. Hero and Contact both use this object.
+   * Preview frames pass a generation-0 read of the preview profile.
+   */
+  publishedButtons: PublishedButtonsRead;
 };
 
 /**
@@ -39,7 +48,10 @@ export function HomePresentation({
   content,
   banner = null,
   presentation = null,
+  publishedButtons,
 }: HomePresentationProps) {
+  const heroButtons = publishedButtonsOnSurface(publishedButtons, "hero");
+  const contactButtons = publishedButtonsOnSurface(publishedButtons, "contact");
   const themePreset = presentation?.themePresetId ?? "forest-gold";
   const typography = presentation?.typography ?? {
     fontFamilyId: "classic" as const,
@@ -56,7 +68,7 @@ export function HomePresentation({
     >
       <Navbar banner={banner} />
       <main id={PUBLIC_MAIN_CONTENT_ID} tabIndex={-1}>
-        <Hero profile={content.profile} />
+        <Hero profile={content.profile} buttons={heroButtons} />
         <About profile={content.profile} />
         <Specialties
           profile={content.profile}
@@ -67,6 +79,7 @@ export function HomePresentation({
         <Contact
           profile={content.profile}
           processSteps={content.practice.processSteps}
+          buttons={contactButtons}
         />
       </main>
       <Footer profile={content.profile} />

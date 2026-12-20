@@ -1,4 +1,4 @@
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
+import type { HomepageStudioDocumentVersioned } from "@/lib/homepage-studio/document-version";
 
 /**
  * Immutable dotted-path access for HomepageStudioDocument edits.
@@ -23,7 +23,7 @@ export function parseDocumentPath(path: string): string[] | null {
 }
 
 export function getAtDocumentPath(
-  document: HomepageStudioDocument,
+  document: HomepageStudioDocumentVersioned,
   path: string,
 ): unknown {
   const segments = parseDocumentPath(path);
@@ -73,25 +73,26 @@ function setRecursive(
   throw new Error(`Cannot traverse path segment: ${segment}`);
 }
 
-export type SetDocumentPathResult =
-  | { ok: true; document: HomepageStudioDocument }
+export type SetDocumentPathResult<T extends HomepageStudioDocumentVersioned> =
+  | { ok: true; document: T }
   | { ok: false; reason: string };
 
 /**
  * Return a new document with `value` written at an EXISTING path. Never adds
  * unknown keys — structural additions happen by replacing a whole list root.
+ * Other keys, including a version 2 links section, stay on the copy.
  */
-export function setAtDocumentPath(
-  document: HomepageStudioDocument,
+export function setAtDocumentPath<T extends HomepageStudioDocumentVersioned>(
+  document: T,
   path: string,
   value: unknown,
-): SetDocumentPathResult {
+): SetDocumentPathResult<T> {
   const segments = parseDocumentPath(path);
   if (!segments) return { ok: false, reason: "Invalid document path." };
   try {
     return {
       ok: true,
-      document: setRecursive(document, segments, 0, value) as HomepageStudioDocument,
+      document: setRecursive(document, segments, 0, value) as T,
     };
   } catch (error) {
     return {

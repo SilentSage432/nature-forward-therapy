@@ -4,6 +4,7 @@ import { useId } from "react";
 import {
   Leaf,
   LayoutTemplate,
+  Link2,
   Mail,
   PanelLeftClose,
   PanelLeftOpen,
@@ -22,6 +23,9 @@ type CanvasSectionNavigatorProps = {
   /** Compact rail (icon + short label) vs expanded (adds descriptions). */
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** Buttons is a tool, not a homepage section. */
+  buttonsOpen: boolean;
+  onOpenButtons: () => void;
 };
 
 const SECTION_ICONS: Record<HomepageStudioSectionId, LucideIcon> = {
@@ -47,6 +51,8 @@ export function CanvasSectionNavigator({
   onSelect,
   expanded,
   onToggleExpanded,
+  buttonsOpen,
+  onOpenButtons,
 }: CanvasSectionNavigatorProps) {
   const listId = useId();
   return (
@@ -54,7 +60,7 @@ export function CanvasSectionNavigator({
       aria-label="Homepage sections"
       data-testid="section-navigator"
       data-expanded={expanded ? "true" : "false"}
-      className="flex min-w-0 flex-row items-stretch gap-1 lg:flex-col"
+      className="flex min-w-0 flex-row items-stretch gap-1 overflow-x-auto lg:flex-col lg:overflow-x-visible"
     >
       <ul
         id={listId}
@@ -119,6 +125,33 @@ export function CanvasSectionNavigator({
         ) : (
           <PanelLeftOpen aria-hidden="true" className="h-4 w-4" />
         )}
+      </button>
+      <div
+        aria-hidden="true"
+        className="mx-1 w-px shrink-0 self-stretch bg-sage-dark/50 lg:mx-0 lg:my-1 lg:h-px lg:w-full"
+      />
+      <button
+        type="button"
+        data-testid="canvas-tool-buttons"
+        aria-pressed={buttonsOpen}
+        title="Buttons"
+        onClick={onOpenButtons}
+        className={`flex min-h-[48px] shrink-0 items-center rounded-lg border text-left transition-colors ${FOCUS_RING} ${
+          expanded
+            ? "w-full flex-row gap-3 px-3 py-2"
+            : "flex-col justify-center gap-0.5 px-1 py-1.5 text-center"
+        } ${
+          buttonsOpen
+            ? "border-gold/50 bg-gold/10 text-gold"
+            : "border-transparent text-sage-light hover:border-gold/30 hover:text-gold"
+        }`}
+      >
+        <Link2 aria-hidden="true" className="h-5 w-5 shrink-0" />
+        <span
+          className={`block font-semibold ${expanded ? "text-sm" : "text-[10px] leading-3"}`}
+        >
+          Buttons
+        </span>
       </button>
     </nav>
   );

@@ -15,7 +15,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertIsolatedHomepageStudioTestDatabase } from "@/lib/homepage-studio/test-db-guard";
+import {
+  assertStudioSuiteDatabaseEnvironment,
+  classifyStudioDatabaseUrl,
+  guardOwnedSuiteMutation,
+} from "@/lib/homepage-studio/test-db-guard";
 import {
   HOMEPAGE_CANONICAL_EPOCH_WRITES_ENV,
   HOMEPAGE_STUDIO_PUBLISH_ENV,
@@ -23,16 +27,13 @@ import {
 } from "@/lib/homepage-studio/flags";
 import { probeHomepageCanonicalEpochTable } from "@/lib/homepage-studio/canonical-epoch";
 
-const rawTestUrl =
-  process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() ||
-  process.env.SITE_DESIGN_TEST_DATABASE_URL?.trim() ||
-  "";
-const dbConfigured = rawTestUrl.length > 0;
+const rawTestUrl = process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() || "";
+const dbConfigured = classifyStudioDatabaseUrl(rawTestUrl) === "suite";
 
 if (dbConfigured) {
-  assertIsolatedHomepageStudioTestDatabase(rawTestUrl);
   process.env.DATABASE_URL = rawTestUrl;
   process.env.DIRECT_URL = rawTestUrl;
+  assertStudioSuiteDatabaseEnvironment(process.env);
 }
 
 type PrismaModule = typeof import("@/lib/prisma");
@@ -120,10 +121,12 @@ describe(
   { skip: !dbConfigured },
   () => {
     before(async () => {
+      guardOwnedSuiteMutation(process.env);
       prismaMod = await import("@/lib/prisma");
       epochMod = await import("@/lib/homepage-studio/canonical-epoch");
       await applyH0Sql();
       await ensureProfileAndPractice();
+      guardOwnedSuiteMutation(process.env);
       await prismaMod.prisma.auditLog.deleteMany();
       await prismaMod.prisma.specialty.deleteMany();
       await prismaMod.prisma.focusTag.deleteMany();

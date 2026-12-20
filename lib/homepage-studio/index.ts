@@ -22,10 +22,12 @@ export {
 
 export {
   HOMEPAGE_CANONICAL_EPOCH_WRITES_ENV,
+  HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV,
   HOMEPAGE_STUDIO_PRIVATE_PREVIEW_ENV,
   HOMEPAGE_STUDIO_PUBLISH_ENV,
   assertUnifiedHomepageStudioPublishReady,
   isHomepageCanonicalEpochWritesEnabled,
+  isHomepageStudioButtonsPublishEnabled,
   isHomepageStudioPrivatePreviewEnabled,
   isHomepageStudioPublishEnabled,
   type HomepageStudioPublishReadiness,

@@ -113,6 +113,8 @@ describe("H5.2 unsaved-change navigation guard", () => {
     for (const rel of [
       "components/admin/studio/CanvasDesignWorkspace.tsx",
       "components/admin/studio/CanvasContextualInspector.tsx",
+      "components/admin/studio/CanvasPlacementEditor.tsx",
+      "components/admin/studio/CanvasButtonsTool.tsx",
       "components/admin/studio/CanvasInspectorField.tsx",
     ]) {
       assert.doesNotMatch(readCode(rel), /localStorage|sessionStorage|indexedDB/, rel);
@@ -125,7 +127,10 @@ describe("H5.2 accessibility corrections", () => {
     for (const rel of [
       "components/admin/studio/CanvasInspectorField.tsx",
       "components/admin/studio/CanvasContextualInspector.tsx",
+      "components/admin/studio/CanvasPlacementEditor.tsx",
       "components/admin/studio/CanvasSectionNavigator.tsx",
+      "components/admin/studio/CanvasButtonsTool.tsx",
+      "components/admin/studio/HomepageStudioArticlePreview.tsx",
     ]) {
       assert.doesNotMatch(readCode(rel), /text-sage-dark/, rel);
     }

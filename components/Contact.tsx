@@ -1,21 +1,22 @@
 import Image from "next/image";
 import { AtmosphereGlow } from "@/components/AtmosphereGlow";
 import { BotanicalLine } from "@/components/BotanicalLine";
-import { configuredHeadwayUrl } from "@/lib/headway-url";
+import { PublicBookingLinks } from "@/components/public/PublicBookingLinks";
 import { toTelHref } from "@/lib/profile-contact";
+import type { PublishedButton } from "@/lib/public-booking-buttons";
 import type { SiteContent } from "@/lib/types";
 
 type ContactProps = {
   profile: SiteContent["profile"];
   processSteps: SiteContent["practice"]["processSteps"];
+  buttons: readonly PublishedButton[];
 };
 
-export function Contact({ profile, processSteps }: ContactProps) {
+export function Contact({ profile, processSteps, buttons }: ContactProps) {
   const location = profile.location?.trim() || null;
   const phone = profile.phone?.trim() || null;
   const fax = profile.fax?.trim() || null;
   const publicEmail = profile.publicEmail?.trim() || null;
-  const headwayUrl = configuredHeadwayUrl(profile.headwayUrl);
   const hasContactInfo = Boolean(location || phone || fax || publicEmail);
 
   return (
@@ -121,24 +122,7 @@ export function Contact({ profile, processSteps }: ContactProps) {
               View Detailed Profiles
             </h3>
             <div className="flex flex-col gap-4">
-              <a
-                href={profile.psychologyTodayUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-outline rounded-lg px-6 py-4 text-center font-heading font-semibold"
-              >
-                Psychology Today
-              </a>
-              {headwayUrl ? (
-                <a
-                  href={headwayUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-gold site-accent-fg rounded-lg px-6 py-4 text-center font-heading font-semibold"
-                >
-                  Headway
-                </a>
-              ) : null}
+              <PublicBookingLinks buttons={buttons} layout="contact" />
             </div>
           </div>
         </div>

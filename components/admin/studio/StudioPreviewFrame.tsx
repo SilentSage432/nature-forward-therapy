@@ -1,4 +1,5 @@
 import { HomePresentation } from "@/components/site/HomePresentation";
+import { generationZeroPublishedButtons } from "@/lib/public-booking-buttons";
 import type { AnnouncementBannerData } from "@/lib/articles";
 import type { PublishedPresentationConfig } from "@/lib/site-design/resolve-published";
 import type { SiteContent } from "@/lib/types";
@@ -55,6 +56,7 @@ export function StudioPreviewFrame({
                 content={content}
                 banner={banner}
                 presentation={presentation}
+                publishedButtons={generationZeroPublishedButtons(content.profile)}
               />
             </div>
           </div>

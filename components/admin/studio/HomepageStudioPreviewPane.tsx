@@ -13,7 +13,9 @@ import {
   createHomepageStudioPreviewRequestReadyMessage,
   createHomepageStudioPreviewSetDocumentMessage,
   createHomepageStudioPreviewSetSelectionMessage,
+  createHomepageStudioPreviewSetViewMessage,
   createHomepageStudioPreviewSetViewportMessage,
+  type HomepageStudioPreviewView,
   createHomepageStudioPreviewValidationErrorMessage,
   parseHomepageStudioPreviewMessage,
 } from "@/lib/homepage-studio/preview-protocol";
@@ -37,6 +39,8 @@ export type HomepageStudioPreviewPaneProps = {
   /** Authenticated, flag-gated preview-frame URL supplied by the caller. */
   previewFrameSrc: string;
   mode: HomepageStudioPreviewViewportMode;
+  /** Homepage picture, or the private article-detail picture. */
+  view?: HomepageStudioPreviewView;
   /** Required only for the standalone variant (renders its own switch). */
   onModeChange?: (mode: HomepageStudioPreviewViewportMode) => void;
   selectionEnabled?: boolean;
@@ -73,6 +77,7 @@ export function HomepageStudioPreviewPane({
   canonicalLiveDocument = null,
   previewFrameSrc,
   mode,
+  view = "homepage",
   onModeChange,
   selectionEnabled = false,
   selectedSectionId = null,
@@ -199,6 +204,13 @@ export function HomepageStudioPreviewPane({
       createHomepageStudioPreviewSetViewportMessage({ sequence, mode }),
     );
   }, [frameReady, mode]);
+
+  useEffect(() => {
+    if (!frameReady) return;
+    post((sequence) =>
+      createHomepageStudioPreviewSetViewMessage({ sequence, view }),
+    );
+  }, [frameReady, view]);
 
   useEffect(() => {
     if (!frameReady) return;

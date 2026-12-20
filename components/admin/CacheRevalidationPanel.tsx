@@ -2,6 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { ExternalLink, RefreshCw, Zap } from "lucide-react";
+import { RefreshPublicButtonCache } from "@/components/admin/RefreshPublicButtonCache";
 import { Toast } from "@/components/admin/Toast";
 
 export function CacheRevalidationPanel() {
@@ -66,13 +67,27 @@ export function CacheRevalidationPanel() {
 
   return (
     <div className="space-y-6">
+      <div className="rounded-2xl border border-sage-dark/30 bg-forest/50 p-5">
+        <h2 className="font-heading text-lg font-semibold text-gold">
+          Published buttons
+        </h2>
+        <p className="mt-2 text-sm text-sage-light">
+          Refresh the public button cache for the homepage and article pages.
+          This does not publish a draft or change the committed snapshot.
+        </p>
+        <div className="mt-4">
+          <RefreshPublicButtonCache className="btn-outline inline-flex min-h-[44px] items-center justify-center rounded-lg px-5 py-3 font-heading text-sm font-semibold disabled:opacity-60" />
+        </div>
+      </div>
+
       <div className="rounded-2xl border border-gold/30 bg-forest/50 p-5">
         <h2 className="font-heading text-lg font-semibold text-gold">
           Global flush
         </h2>
         <p className="mt-2 text-sm text-sage-light">
           Revalidate the primary public routes (`/`, `/articles`, `/bookshelf`)
-          and the admin shell.
+          and the admin shell. This also asks the published button caches to refresh.
+          It does not publish, and this screen does not check what visitors see.
         </p>
         <button
           type="button"

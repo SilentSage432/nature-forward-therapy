@@ -251,6 +251,14 @@ model HomepageStudioState {
   publishedById       String?
   publishedByEmail    String?
 
+  /// Buttons-only publication count (NFT-STUDIO-009-H6-C).
+  /// 0 means no buttons publication has succeeded. A later publication
+  /// advances it in the same transaction as the link snapshot, including
+  /// a snapshot with no visible buttons. Draft save and draft restore
+  /// must not write it. This is not publishedRevision, not the canonical
+  /// epoch, and not a count of destinations or placements.
+  buttonPublicationGeneration Int @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -283,4 +291,60 @@ model HomepageCanonicalEpoch {
   key       String   @unique @default("default")
   epoch     Int      @default(0)
   updatedAt DateTime @updatedAt
+}
+
+/// Provider-independent external destination (NFT-STUDIO-009-H5.6-B).
+/// Additive and unused by public renderers. Profile columns remain the
+/// public source of truth. No backfill. Purpose is stored, not inferred
+/// from the hostname, and is not a Nicole-facing label.
+enum ExternalLinkPurpose {
+  booking
+  portal
+  profile
+  resource
+}
+
+enum ExternalLinkSurface {
+  hero
+  contact
+  article
+}
+
+enum ExternalLinkEmphasis {
+  primary
+  secondary
+}
+
+model ExternalLink {
+  id        String              @id @default(cuid())
+  /// Trimmed absolute http(s) URL. Max 2048. No embedded credentials.
+  url       String              @db.VarChar(2048)
+  purpose   ExternalLinkPurpose @default(resource)
+  /// Global hide. Placements remain. A hidden destination does not count
+  /// toward a surface cap even when a placement is marked visible.
+  enabled   Boolean             @default(true)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  placements ExternalLinkPlacement[]
+}
+
+/// One button. The label belongs to the placement, not the destination.
+/// Deleting a destination is restricted while any placement still points at it.
+model ExternalLinkPlacement {
+  id        String                @id @default(cuid())
+  linkId    String
+  link      ExternalLink          @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  surface   ExternalLinkSurface
+  /// Plain-text button label. Max 80. Not derived from the URL.
+  label     String                @db.VarChar(80)
+  sortOrder Int
+  /// Per-button hide. Hidden placements do not count toward the surface cap.
+  visible   Boolean               @default(true)
+  emphasis  ExternalLinkEmphasis  @default(secondary)
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  @@unique([linkId, surface, label])
+  @@unique([surface, sortOrder])
+  @@index([linkId])
 }

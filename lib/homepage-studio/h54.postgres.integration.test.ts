@@ -6,9 +6,10 @@
  *  - F1 locking review: lock order for every writer, default-OFF behaviour,
  *    concurrent collection replacement, small-connection-pool behaviour.
  *
- * SAFETY: identical gate to H5.3 — runs only against the disposable local
- * database `nft_h53_integration_test` (loopback host, explicit port). The
- * suite SKIPS unless HOMEPAGE_STUDIO_TEST_DATABASE_URL names that database,
+ * SAFETY: identical gate to H5.3's owned-suite rule — runs only against
+ * `nft_studio_009_h6i_suite` (loopback host, explicit port). The shared
+ * baseline is refused. The suite SKIPS unless HOMEPAGE_STUDIO_TEST_DATABASE_URL
+ * names the owned suite database,
  * and it asserts the per-process gate before any Prisma client exists.
  *
  * NOT CLAIMED: nothing here proves behaviour through the Supabase transaction
@@ -24,10 +25,10 @@ import { PrismaClient } from "@prisma/client";
 import { INSURANCE_OPTIONS, PAYMENT_OPTIONS } from "@/lib/cms-options";
 import { assertInsuranceReplacement } from "@/lib/insurance-preservation";
 import {
-  H53_DISPOSABLE_DATABASE_NAME,
-  assertH53ProcessDatabaseEnvironment,
+  assertStudioSuiteDatabaseEnvironment,
+  classifyStudioDatabaseUrl,
+  guardOwnedSuiteMutation,
 } from "@/lib/homepage-studio/test-db-guard";
-import { fingerprintDatabaseUrl } from "@/lib/site-design/test-db-guard";
 import { SITE_DESIGN_STATE_KEY } from "@/lib/site-design/types";
 import { cloneCanonicalSiteDesign } from "@/lib/site-design/defaults";
 
@@ -36,12 +37,7 @@ const execFileAsync = promisify(execFile);
 const rawUrl = process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() || "";
 
 function namesH53Database(url: string): boolean {
-  if (!url) return false;
-  try {
-    return fingerprintDatabaseUrl(url).database === H53_DISPOSABLE_DATABASE_NAME;
-  } catch {
-    return false;
-  }
+  return classifyStudioDatabaseUrl(url) === "suite";
 }
 
 const enabled = namesH53Database(rawUrl);
@@ -49,7 +45,7 @@ const enabled = namesH53Database(rawUrl);
 if (enabled) {
   process.env.DATABASE_URL = rawUrl;
   process.env.DIRECT_URL = rawUrl;
-  assertH53ProcessDatabaseEnvironment(process.env);
+  assertStudioSuiteDatabaseEnvironment(process.env);
 }
 
 type PrismaMod = typeof import("@/lib/prisma");
@@ -182,6 +178,7 @@ async function setInsurances(names: string[]) {
 }
 
 async function seedFixtures() {
+  guardOwnedSuiteMutation(process.env);
   if (!(await probe.practitionerProfile.findFirst())) {
     await probe.practitionerProfile.create({
       data: {
@@ -245,6 +242,7 @@ async function resetAll() {
   await probe.homepageStudioState.deleteMany();
   await sql(`UPDATE "HomepageCanonicalEpoch" SET "epoch" = 0 WHERE "key"='default'`);
   await seedFixtures();
+  guardOwnedSuiteMutation(process.env);
   await sql(`DELETE FROM "AuditLog"`);
   setEpochWrites(false);
 }

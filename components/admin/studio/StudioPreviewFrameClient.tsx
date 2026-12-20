@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { HomePresentation } from "@/components/site/HomePresentation";
+import { generationZeroPublishedButtons } from "@/lib/public-booking-buttons";
 import type { AnnouncementBannerData } from "@/lib/articles";
 import { cloneCanonicalSiteDesign } from "@/lib/site-design/defaults";
 import { createStudioPreviewDocumentId } from "@/lib/site-design/preview-handshake";
@@ -90,6 +91,7 @@ export function StudioPreviewFrameClient({
         content={content}
         banner={banner}
         presentation={presentation}
+        publishedButtons={generationZeroPublishedButtons(content.profile)}
       />
     </div>
   );

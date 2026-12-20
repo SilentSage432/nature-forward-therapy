@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useEffect,
   useId,
   useMemo,
@@ -12,22 +13,40 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Info } from "lucide-react";
+import { RefreshPublicButtonCache } from "@/components/admin/RefreshPublicButtonCache";
+import { CanvasButtonsCommit } from "@/components/admin/studio/CanvasButtonsCommit";
+import { CanvasButtonsTool } from "@/components/admin/studio/CanvasButtonsTool";
 import { CanvasContextualInspector } from "@/components/admin/studio/CanvasContextualInspector";
+import { CanvasCustomButtons } from "@/components/admin/studio/CanvasCustomButtons";
 import { CanvasNoticeBar } from "@/components/admin/studio/CanvasNoticeBar";
 import { CanvasSectionNavigator } from "@/components/admin/studio/CanvasSectionNavigator";
 import { HomepageStudioPreviewPane } from "@/components/admin/studio/HomepageStudioPreviewPane";
 import { useElementSize } from "@/components/admin/studio/useElementSize";
 import {
+  buttonsCommitAvailability,
+  type ButtonsCommitOutcome,
+  type ButtonsCommitRequest,
+  type ButtonsCommitReview,
+} from "@/lib/homepage-studio/buttons-commit";
+import { gateButtonsTool } from "@/lib/homepage-studio/buttons-tool";
+import {
+  CANVAS_V2_RESET_UNAVAILABLE_MESSAGE,
   canvasReducer,
+  canvasResetFromLiveAllowed,
   createInitialCanvasState,
+  selectCustomButtonsOffer,
   selectDraftVsLive,
   selectIsDirty,
   selectSaveAvailability,
   validateLocalDocument,
   type CanvasInitialLoad,
-  type EnsureOutcome,
-  type SaveOutcome,
 } from "@/lib/homepage-studio/canvas-state";
+import { customButtonsStatusLabel } from "@/lib/homepage-studio/custom-buttons";
+import type {
+  CustomButtonsReviewResult,
+  EnableCustomButtonsInput,
+  EnableCustomButtonsResult,
+} from "@/lib/homepage-studio/custom-buttons";
 import {
   CANVAS_INSPECTOR_WIDTH_CSS,
   CANVAS_NAV_COLLAPSED_PX,
@@ -38,9 +57,7 @@ import {
   runCanvasEnsure,
   runCanvasSave,
   type CanvasServerCallbacks,
-  type LoadDraftOutcome,
 } from "@/lib/homepage-studio/canvas-save-flow";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
 import {
   HOMEPAGE_STUDIO_PREVIEW_ZOOM_OPTIONS,
   computeHomepageStudioPreviewLayout,
@@ -53,12 +70,21 @@ export type CanvasDesignWorkspaceProps = {
   initialLoad: CanvasInitialLoad;
   /** Authenticated, flag-gated preview-frame URL. */
   previewFrameSrc: string;
-  saveDraftAction: (input: {
-    expectedDraftRevision: number;
-    document: HomepageStudioDocument;
-  }) => Promise<SaveOutcome>;
-  loadDraftAction: () => Promise<LoadDraftOutcome>;
-  ensureDraftAction: () => Promise<EnsureOutcome>;
+  saveDraftAction: CanvasServerCallbacks["saveDraft"];
+  loadDraftAction: CanvasServerCallbacks["loadDraft"];
+  ensureDraftAction: CanvasServerCallbacks["ensureDraft"];
+  reviewCustomButtonsAction: () => Promise<CustomButtonsReviewResult>;
+  enableCustomButtonsAction: (
+    input: EnableCustomButtonsInput,
+  ) => Promise<EnableCustomButtonsResult>;
+  /**
+   * Present only when the server has the buttons publication flag on.
+   * The actions still reject a publication when the flag is off.
+   */
+  buttonsCommit?: {
+    review: () => Promise<ButtonsCommitReview>;
+    publish: (request: ButtonsCommitRequest) => Promise<ButtonsCommitOutcome>;
+  } | null;
 };
 
 const FOCUS_RING =
@@ -81,6 +107,14 @@ type PendingConfirm =
 /** History-entry marker for the unsaved-edits Back/Forward guard (H5.2). */
 const HISTORY_GUARD_KEY = "nftCanvasLeaveGuard";
 
+/**
+ * Help is portaled into this node from outside the workspace.
+ * It must not re-render with the canvas, or React clears the portaled button.
+ */
+const CanvasHelpSlot = memo(function CanvasHelpSlot() {
+  return <div id="canvas-help-slot" data-testid="canvas-help-slot" className="flex items-center" />;
+});
+
 function isHistoryGuardState(state: unknown): boolean {
   return (
     typeof state === "object" &&
@@ -94,9 +128,9 @@ function isHistoryGuardState(state: unknown): boolean {
  * surface rendered in a dedicated editing shell.
  *
  * It does not replace `/admin/studio/design`, does not publish, and never
- * writes the public CMS or SiteDesign. It edits a private
- * HomepageStudioDocument V1 and persists only through the injected H3
- * callbacks, with revision checks.
+ * writes the public CMS or SiteDesign. It edits one private homepage
+ * document, version 1 or version 2, and persists only through the injected
+ * draft callbacks. Version 2 keeps its buttons on that same document.
  *
  * H5.1 layout: compact toolbar on top; below it a section rail (left), the
  * website canvas (center, takes the remaining width) and the contextual
@@ -109,6 +143,9 @@ export function CanvasDesignWorkspace({
   saveDraftAction,
   loadDraftAction,
   ensureDraftAction,
+  reviewCustomButtonsAction,
+  enableCustomButtonsAction,
+  buttonsCommit = null,
 }: CanvasDesignWorkspaceProps) {
   const router = useRouter();
   const [state, dispatch] = useReducer(
@@ -124,6 +161,9 @@ export function CanvasDesignWorkspace({
   // Set only when the user deliberately chooses "Leave without saving" so the
   // browser-level guard does not ask a second time.
   const leavingRef = useRef(false);
+  const statusToggleRef = useRef<HTMLButtonElement>(null);
+  const statusPanelRef = useRef<HTMLDivElement>(null);
+  const statusCloseRef = useRef<HTMLButtonElement>(null);
   const detailsId = useId();
   const saveReasonId = useId();
   const [canvasRef, canvasSize] = useElementSize<HTMLDivElement>();
@@ -142,6 +182,7 @@ export function CanvasDesignWorkspace({
     [state.local],
   );
   const dirty = useMemo(() => selectIsDirty(state), [state]);
+  const customButtonsOffer = useMemo(() => selectCustomButtonsOffer(state), [state]);
   const draftVsLive = useMemo(() => selectDraftVsLive(state), [state]);
   const availability = selectSaveAvailability(state);
 
@@ -193,19 +234,35 @@ export function CanvasDesignWorkspace({
     return () => window.removeEventListener("popstate", onPopState);
   }, [dirty]);
 
-  // Escape closes the status-details popover (keyboard parity with its toggle).
+  // Escape and a click outside close Status. The click still reaches the control under it.
   useEffect(() => {
     if (!detailsOpen) return;
+    statusCloseRef.current?.focus();
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setDetailsOpen(false);
+      if (event.key !== "Escape") return;
+      setDetailsOpen(false);
+      statusToggleRef.current?.focus();
+    }
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (statusPanelRef.current?.contains(target)) return;
+      if (statusToggleRef.current?.contains(target)) return;
+      setDetailsOpen(false);
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [detailsOpen]);
 
   const storage = state.storage;
   const blocked =
     storage.kind === "invalid-draft" ||
+    storage.kind === "unsupported-version" ||
+    storage.kind === "unreadable" ||
     storage.kind === "unauthorized" ||
     !state.local;
   const saving = state.save.kind === "saving";
@@ -220,6 +277,10 @@ export function CanvasDesignWorkspace({
         return "Draft (private) · storage unavailable";
       case "invalid-draft":
         return "Draft (private) · stored draft invalid";
+      case "unsupported-version":
+        return "Draft (private) · format not supported";
+      case "unreadable":
+        return "Draft (private) · could not be opened";
       default:
         return "Not signed in";
     }
@@ -276,7 +337,7 @@ export function CanvasDesignWorkspace({
   return (
     <div
       data-testid="canvas-workspace"
-      className="flex min-w-0 flex-col bg-forest lg:h-dvh lg:overflow-hidden"
+      className="flex min-w-0 flex-col overflow-x-hidden bg-forest lg:h-dvh lg:overflow-hidden"
     >
       {/* ── Compact editing toolbar ───────────────────────────────────── */}
       <header
@@ -333,6 +394,7 @@ export function CanvasDesignWorkspace({
           </span>
           <button
             type="button"
+            ref={statusToggleRef}
             data-testid="status-details-toggle"
             aria-label="Status details: draft and published"
             aria-expanded={detailsOpen}
@@ -369,6 +431,8 @@ export function CanvasDesignWorkspace({
             })}
           </div>
 
+          <CanvasHelpSlot />
+
           {dirty && !confirm ? (
             <button
               type="button"
@@ -380,6 +444,18 @@ export function CanvasDesignWorkspace({
             </button>
           ) : null}
 
+          {buttonsCommit ? (
+            <CanvasButtonsCommit
+              review={buttonsCommit.review}
+              publish={buttonsCommit.publish}
+              availability={buttonsCommitAvailability({
+                dirty,
+                storageKind: storage.kind,
+                schemaVersion: state.persisted?.document.schemaVersion ?? null,
+              })}
+            />
+          ) : null}
+          <RefreshPublicButtonCache />
           <button
             type="button"
             data-testid="save-draft"
@@ -389,7 +465,7 @@ export function CanvasDesignWorkspace({
             onClick={onSave}
             className={BUTTON_PRIMARY}
           >
-            {saving ? "Saving…" : "Save draft"}
+            {saving ? "Saving…" : "Save Draft"}
           </button>
           {saveReason ? (
             <span id={saveReasonId} className="sr-only">
@@ -400,19 +476,24 @@ export function CanvasDesignWorkspace({
 
         {detailsOpen ? (
           <div
+            ref={statusPanelRef}
             id={detailsId}
             data-testid="status-details"
             role="region"
             aria-label="Draft and published status details"
-            className="absolute top-full left-3 z-30 mt-1 w-[min(34rem,calc(100vw-1.5rem))] rounded-xl border border-sage-dark/50 bg-forest-soft p-3 text-xs text-sage-light shadow-2xl"
+            style={
+              {
+                "--canvas-status-left": `calc(${navExpanded ? CANVAS_NAV_EXPANDED_PX : CANVAS_NAV_COLLAPSED_PX}px + 0.75rem)`,
+              } as CSSProperties
+            }
+            className="fixed inset-x-3 bottom-3 z-30 max-h-[min(24rem,50dvh)] overflow-y-auto rounded-xl border border-sage-dark/50 bg-forest-soft p-3 text-xs text-sage-light shadow-2xl lg:absolute lg:top-full lg:right-auto lg:bottom-auto lg:left-[var(--canvas-status-left)] lg:mt-1 lg:w-[min(28rem,calc(100vw-var(--canvas-status-left)-22rem))]"
           >
             <dl className="space-y-2">
               <div>
                 <dt className="font-semibold text-white">This workspace</dt>
                 <dd>
                   You are editing a <strong className="text-white">private draft</strong>.
-                  Saving keeps your changes private; it never publishes. This
-                  workspace cannot publish.
+                  Saving keeps your changes private; it never publishes.
                 </dd>
               </div>
               <div>
@@ -431,14 +512,31 @@ export function CanvasDesignWorkspace({
               </div>
               {saveReason ? (
                 <div>
-                  <dt className="font-semibold text-white">Save draft</dt>
+                  <dt className="font-semibold text-white">Save Draft</dt>
                   <dd data-testid="save-reason">{saveReason}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="font-semibold text-white">Custom buttons</dt>
+                <dd data-testid="custom-buttons-status">
+                  {customButtonsStatusLabel(customButtonsOffer.kind)}
+                  {customButtonsOffer.kind === "enabled" ? ` ${customButtonsOffer.detail}` : ""}
+                </dd>
+              </div>
+              {state.local && !canvasResetFromLiveAllowed(state.local) ? (
+                <div>
+                  <dt className="font-semibold text-white">Reset</dt>
+                  <dd data-testid="status-v2-reset">{CANVAS_V2_RESET_UNAVAILABLE_MESSAGE}</dd>
                 </div>
               ) : null}
             </dl>
             <button
+              ref={statusCloseRef}
               type="button"
-              onClick={() => setDetailsOpen(false)}
+              onClick={() => {
+                setDetailsOpen(false);
+                statusToggleRef.current?.focus();
+              }}
               className={`mt-3 ${COMPACT_QUIET}`}
             >
               Close
@@ -450,8 +548,21 @@ export function CanvasDesignWorkspace({
       {/* ── Compact notices (one line each; details on demand) ────────── */}
       <div
         data-testid="canvas-notices"
-        className="shrink-0 overflow-y-auto lg:max-h-[30dvh]"
+        className="max-h-[22dvh] shrink-0 overflow-y-auto lg:max-h-[16dvh]"
       >
+        <CanvasCustomButtons
+          offer={customButtonsOffer}
+          reviewCustomButtons={reviewCustomButtonsAction}
+          enableCustomButtons={enableCustomButtonsAction}
+          onEnabled={(result) =>
+            dispatch({
+              type: "custom-buttons-enabled",
+              document: result.document,
+              draftRevision: result.draftRevision,
+              draftFingerprint: result.draftFingerprint,
+            })
+          }
+        />
         {storage.kind === "invalid-draft" ? (
           <CanvasNoticeBar
             tone="warn"
@@ -480,6 +591,20 @@ export function CanvasDesignWorkspace({
                 </p>
               </>
             }
+          />
+        ) : null}
+
+        {storage.kind === "unsupported-version" || storage.kind === "unreadable" ? (
+          <CanvasNoticeBar
+            tone="warn"
+            role="alert"
+            defaultOpen
+            testId={
+              storage.kind === "unsupported-version"
+                ? "notice-unsupported-version"
+                : "notice-unreadable"
+            }
+            summary={storage.message}
           />
         ) : null}
 
@@ -576,6 +701,15 @@ export function CanvasDesignWorkspace({
                 live website is unchanged.
               </>
             }
+          />
+        ) : null}
+
+        {state.save.kind === "stale-fingerprint" ? (
+          <CanvasNoticeBar
+            tone="warn"
+            role="alert"
+            testId="notice-stale-fingerprint"
+            summary={state.save.message}
           />
         ) : null}
 
@@ -783,7 +917,7 @@ export function CanvasDesignWorkspace({
             role="alert"
             testId="notice-validation"
             defaultOpen
-            summary="Some fields need attention. The preview keeps showing your last valid edit, and Save draft stays off until this is fixed."
+            summary="Some fields need attention. The preview keeps showing your last valid edit, and Save Draft stays off until this is fixed."
             details={
               <ul className="list-disc pl-5">
                 {validation.issues.slice(0, 5).map((issue) => (
@@ -820,6 +954,8 @@ export function CanvasDesignWorkspace({
             <CanvasSectionNavigator
               selection={state.selection}
               expanded={navExpanded}
+              buttonsOpen={state.tool === "buttons"}
+              onOpenButtons={() => dispatch({ type: "select-tool", tool: "buttons" })}
               onToggleExpanded={() => setNavExpanded((value) => !value)}
               onSelect={(sectionId) =>
                 dispatch({
@@ -836,7 +972,7 @@ export function CanvasDesignWorkspace({
             data-testid="canvas-stage"
             data-frame-ready={frameReady ? "true" : "false"}
           >
-            <div className="relative h-[70dvh] min-h-0 bg-black/25 lg:h-auto lg:flex-1">
+            <div className="relative h-[46dvh] min-h-0 bg-black/25 lg:h-auto lg:flex-1">
               <div
                 ref={canvasRef}
                 data-testid="canvas-viewport"
@@ -846,6 +982,7 @@ export function CanvasDesignWorkspace({
                   variant="canvas"
                   previewFrameSrc={previewFrameSrc}
                   mode={state.viewport}
+                  view={state.previewView}
                   canvasLayout={previewLayout}
                   unsavedClientDocument={state.lastValidLocal}
                   persistedDraftDocument={state.persisted?.document ?? null}
@@ -876,6 +1013,9 @@ export function CanvasDesignWorkspace({
               data-zoom={previewLayout.zoomId}
               className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-sage-dark/40 bg-forest-soft/80 px-3 py-1 text-xs text-sage-light"
             >
+              <span data-testid="canvas-preview-mode">
+                {state.previewView === "article" ? "Article preview" : "Homepage preview"}
+              </span>
               <span>
                 Page width{" "}
                 <strong className="text-white">
@@ -925,17 +1065,36 @@ export function CanvasDesignWorkspace({
           <aside
             data-testid="canvas-inspector"
             aria-label="Inspector"
-            className="relative min-h-0 shrink-0 overflow-hidden border-t border-sage-dark/40 max-lg:h-[70dvh] lg:border-t-0 lg:border-l lg:[width:var(--canvas-inspector-w)]"
+            className="relative min-h-0 shrink-0 overflow-hidden border-t border-sage-dark/40 max-lg:h-[54dvh] lg:border-t-0 lg:border-l lg:[width:var(--canvas-inspector-w)]"
           >
-            <CanvasContextualInspector
-              sectionId={state.selection}
-              tab={state.tab}
-              document={state.local}
-              issues={validation.issues}
-              disabled={blocked}
-              onTabChange={(tab) => dispatch({ type: "set-tab", tab })}
-              onChange={(path, value) => dispatch({ type: "edit", path, value })}
-            />
+            {state.tool === "buttons" ? (
+              <CanvasButtonsTool
+                document={state.local}
+                disabled={blocked}
+                gate={gateButtonsTool({
+                  storageKind: state.storage.kind,
+                  schemaVersion: state.local?.schemaVersion ?? null,
+                  valid: validation.valid,
+                })}
+                issues={validation.issues}
+                onEdit={(edit) => dispatch({ type: "edit-destination", edit })}
+                onPlacementEdit={(edit) => dispatch({ type: "edit-placement", edit })}
+                previewView={state.previewView}
+                onPreviewViewChange={(view) => dispatch({ type: "set-preview-view", view })}
+              />
+            ) : (
+              <CanvasContextualInspector
+                sectionId={state.selection}
+                tab={state.tab}
+                document={state.local}
+                issues={validation.issues}
+                disabled={blocked}
+                onTabChange={(tab) => dispatch({ type: "set-tab", tab })}
+                onChange={(path, value) => dispatch({ type: "edit", path, value })}
+                onPlacementEdit={(edit) => dispatch({ type: "edit-placement", edit })}
+                onOpenButtons={() => dispatch({ type: "select-tool", tool: "buttons" })}
+              />
+            )}
           </aside>
         </div>
       )}

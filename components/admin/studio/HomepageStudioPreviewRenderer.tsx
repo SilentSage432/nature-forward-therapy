@@ -1,11 +1,13 @@
+import { HomepageStudioPreviewV2Document } from "@/components/admin/studio/HomepageStudioPreviewV2Document";
 import { HomePresentation } from "@/components/site/HomePresentation";
+import type { HomepageStudioDocumentVersioned } from "@/lib/homepage-studio/document-version";
 import { siteContentFromHomepageStudioDocument } from "@/lib/homepage-studio/document-to-site-content";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
 import type { HomepageStudioSectionId } from "@/lib/homepage-studio/sections";
+import { generationZeroPublishedButtons } from "@/lib/public-booking-buttons";
 import { presentationFromDesign } from "@/lib/site-design/presentation";
 
 export type HomepageStudioPreviewRendererProps = {
-  document: HomepageStudioDocument;
+  document: HomepageStudioDocumentVersioned;
   /** Highlight for selection affordance (outline only — no inspector). */
   selectedSectionId?: HomepageStudioSectionId | null;
   /**
@@ -26,7 +28,11 @@ export function HomepageStudioPreviewRenderer({
   selectedSectionId = null,
   selectionEnabled = false,
 }: HomepageStudioPreviewRendererProps) {
-  const content = siteContentFromHomepageStudioDocument(document);
+  const content = siteContentFromHomepageStudioDocument({
+    schemaVersion: 1,
+    content: document.content,
+    design: document.design,
+  });
   const presentation = presentationFromDesign(
     document.design,
     "canonical-default",
@@ -36,6 +42,7 @@ export function HomepageStudioPreviewRenderer({
   return (
     <div
       data-homepage-studio-preview-renderer=""
+      data-schema-version={document.schemaVersion}
       data-selection-enabled={selectionEnabled ? "true" : "false"}
       data-selected-section={selectedSectionId ?? ""}
     >
@@ -46,11 +53,16 @@ export function HomepageStudioPreviewRenderer({
           }}
         />
       ) : null}
-      <HomePresentation
-        content={content}
-        banner={null}
-        presentation={presentation}
-      />
+      {document.schemaVersion === 2 ? (
+        <HomepageStudioPreviewV2Document document={document} />
+      ) : (
+        <HomePresentation
+          content={content}
+          banner={null}
+          presentation={presentation}
+          publishedButtons={generationZeroPublishedButtons(content.profile)}
+        />
+      )}
     </div>
   );
 }

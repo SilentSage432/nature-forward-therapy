@@ -46,6 +46,7 @@ export const HOMEPAGE_STUDIO_PREVIEW_PUBLIC_ISOLATION_GLOBS = [
 /** Symbols that must not appear in public rendering authority modules. */
 export const HOMEPAGE_STUDIO_PREVIEW_FORBIDDEN_PUBLIC_IMPORTS = [
   "HomepageStudioPreviewRenderer",
+  "HomepageStudioPreviewV2Document",
   "HomepageStudioPreviewFrameClient",
   "HomepageStudioPreviewPane",
   "resolveHomepageStudioPreviewDocument",

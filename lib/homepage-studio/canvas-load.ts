@@ -6,14 +6,21 @@ import {
 } from "@/lib/homepage-studio/live-content";
 import {
   getHomepageStudioStatus,
-  loadHomepageStudioWorkspace,
+  loadVersionedHomepageStudioDraft,
 } from "@/lib/homepage-studio/service";
 import {
   HOMEPAGE_STUDIO_SCHEMA_VERSION,
   type HomepageStudioDocument,
 } from "@/lib/homepage-studio/schema";
-import type { CanvasInitialLoad } from "@/lib/homepage-studio/canvas-state";
-import type { StudioActor } from "@/lib/homepage-studio/types";
+import type {
+  CanvasDriftStatus,
+  CanvasInitialLoad,
+} from "@/lib/homepage-studio/canvas-state";
+import type {
+  StudioActor,
+  VersionedDraftOperationResult,
+  VersionedHomepageStudioDraft,
+} from "@/lib/homepage-studio/types";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -23,9 +30,115 @@ import { prisma } from "@/lib/prisma";
  *   create H3 rows. Initialization is an explicit button on the client.
  * - NEVER writes CMS, SiteDesign, or HomepageStudio tables.
  * - Missing H0 tables surface as an explicit `unavailable` storage state.
- * - Live document is a plain (non-locking) read used only as a local editing
- *   baseline and for the "differs from live" indicator.
+ * - A stored version 2 draft loads as version 2. It is never treated as
+ *   missing storage, and the live page is not opened in its place.
+ * - A corrupt or unsupported stored draft locks editing. The live page is
+ *   not copied into the editor.
+ * - Live document is a plain (non-locking) read used only when no draft row
+ *   exists, or when the draft tables themselves are absent.
  */
+
+export function interpretVersionedCanvasLoad(
+  loaded: VersionedDraftOperationResult<VersionedHomepageStudioDraft>,
+  context: {
+    liveDocument: HomepageStudioDocument | null;
+    liveError: string | null;
+    drift: CanvasDriftStatus | null;
+  },
+): CanvasInitialLoad {
+  const { liveDocument, liveError } = context;
+
+  if (loaded.ok) {
+    const data = loaded.data;
+    return {
+      storage: { kind: "persisted" },
+      persisted: {
+        document: data.document,
+        draftRevision: data.draftRevision,
+        draftFingerprint: data.draftFingerprint,
+        publishedRevision: data.publishedRevision,
+        baselineCanonicalEpoch: data.baselineCanonicalEpoch,
+        baselineContentFingerprint: data.baselineContentFingerprint,
+        draftUpdatedAt: data.draftUpdatedAt,
+        draftUpdatedByEmail: data.draftUpdatedByEmail,
+      },
+      liveDocument,
+      liveError,
+      drift: context.drift,
+    };
+  }
+
+  switch (loaded.code) {
+    case "NOT_FOUND":
+      return {
+        storage: { kind: "not-initialized", message: loaded.message },
+        persisted: null,
+        liveDocument,
+        liveError,
+        drift: null,
+      };
+    case "INVALID_DRAFT":
+      return {
+        storage: {
+          kind: "invalid-draft",
+          message:
+            "This saved draft could not be read. It was left unchanged, and the live website was not opened in its place.",
+          issues: loaded.issues ?? [],
+        },
+        persisted: null,
+        liveDocument,
+        liveError,
+        drift: null,
+      };
+    case "UNSUPPORTED_SCHEMA_VERSION":
+      return {
+        storage: {
+          kind: "unsupported-version",
+          message:
+            "This saved draft uses a format this editor cannot open. It was left unchanged, and the live website was not opened in its place.",
+        },
+        persisted: null,
+        liveDocument,
+        liveError,
+        drift: null,
+      };
+    case "UNAUTHORIZED":
+      return {
+        storage: { kind: "unauthorized", message: loaded.message },
+        persisted: null,
+        liveDocument: null,
+        liveError,
+        drift: null,
+      };
+    case "TABLES_MISSING":
+    case "EPOCH_UNAVAILABLE":
+    case "CMS_UNAVAILABLE":
+      return {
+        storage: {
+          kind: "unavailable",
+          code: loaded.code,
+          message: loaded.message,
+        },
+        persisted: null,
+        liveDocument,
+        liveError,
+        drift: null,
+      };
+    default:
+      return {
+        storage: {
+          kind: "unreadable",
+          message:
+            "The saved draft could not be opened. The live website was not opened in its place.",
+        },
+        persisted: null,
+        liveDocument,
+        liveError,
+        drift: null,
+      };
+  }
+}
+
 export async function loadHomepageStudioCanvasInitial(
   actor: StudioActor | null,
 ): Promise<CanvasInitialLoad> {
@@ -49,88 +162,17 @@ export async function loadHomepageStudioCanvasInitial(
         : "The live homepage document could not be projected from the CMS. Comparison with live is unavailable.";
   }
 
-  const loaded = await loadHomepageStudioWorkspace(actor);
-
+  const loaded = await loadVersionedHomepageStudioDraft(actor);
+  let drift: CanvasDriftStatus | null = null;
   if (loaded.ok) {
-    const data = loaded.data;
-    if (!("document" in data)) {
-      return {
-        storage: {
-          kind: "invalid-draft",
-          message: "Stored Homepage Studio draft failed validation.",
-          issues: data.issues ?? [],
-        },
-        persisted: null,
-        liveDocument,
-        liveError,
-        drift: null,
+    const status = await getHomepageStudioStatus(actor);
+    if (status.ok) {
+      drift = {
+        contentFingerprintDrift: status.data.contentFingerprintDrift,
+        canonicalEpochDrift: status.data.canonicalEpochDrift,
+        liveCanonicalEpoch: status.data.liveCanonicalEpoch,
       };
     }
-
-    const status = await getHomepageStudioStatus(actor);
-    return {
-      storage: { kind: "persisted" },
-      persisted: {
-        document: data.document,
-        draftRevision: data.draftRevision,
-        publishedRevision: data.publishedRevision,
-        baselineCanonicalEpoch: data.baselineCanonicalEpoch,
-        baselineContentFingerprint: data.baselineContentFingerprint,
-        draftUpdatedAt: data.draftUpdatedAt,
-        draftUpdatedByEmail: data.draftUpdatedByEmail,
-      },
-      liveDocument,
-      liveError,
-      drift: status.ok
-        ? {
-            contentFingerprintDrift: status.data.contentFingerprintDrift,
-            canonicalEpochDrift: status.data.canonicalEpochDrift,
-            liveCanonicalEpoch: status.data.liveCanonicalEpoch,
-          }
-        : null,
-    };
   }
-
-  switch (loaded.code) {
-    case "NOT_FOUND":
-      return {
-        storage: { kind: "not-initialized", message: loaded.message },
-        persisted: null,
-        liveDocument,
-        liveError,
-        drift: null,
-      };
-    case "INVALID_DRAFT":
-      return {
-        storage: {
-          kind: "invalid-draft",
-          message: loaded.message,
-          issues: loaded.issues ?? [],
-        },
-        persisted: null,
-        liveDocument,
-        liveError,
-        drift: null,
-      };
-    case "UNAUTHORIZED":
-      return {
-        storage: { kind: "unauthorized", message: loaded.message },
-        persisted: null,
-        liveDocument: null,
-        liveError,
-        drift: null,
-      };
-    default:
-      return {
-        storage: {
-          kind: "unavailable",
-          code: loaded.code,
-          message: loaded.message,
-        },
-        persisted: null,
-        liveDocument,
-        liveError,
-        drift: null,
-      };
-  }
+  return interpretVersionedCanvasLoad(loaded, { liveDocument, liveError, drift });
 }

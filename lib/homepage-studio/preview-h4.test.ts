@@ -449,8 +449,10 @@ describe("H4 private draft isolation + mutation boundaries", () => {
       "lib/homepage-studio/preview-viewport.ts",
       "lib/homepage-studio/sections.ts",
       "components/admin/studio/HomepageStudioPreviewRenderer.tsx",
+      "components/admin/studio/HomepageStudioPreviewV2Document.tsx",
       "components/admin/studio/HomepageStudioPreviewFrameClient.tsx",
       "components/admin/studio/HomepageStudioPreviewPane.tsx",
+      "lib/homepage-studio/preview-links.ts",
     ];
     for (const file of files) {
       const source = read(file);

@@ -2,7 +2,9 @@
 
 import { useId, type KeyboardEvent } from "react";
 import { CanvasInspectorField } from "@/components/admin/studio/CanvasInspectorField";
+import { CanvasPlacementEditor } from "@/components/admin/studio/CanvasPlacementEditor";
 import { DesignControlPanel } from "@/components/admin/studio/DesignControlPanel";
+import { CUSTOM_BUTTONS_V2_FIELDS } from "@/lib/homepage-studio/custom-buttons";
 import {
   INSPECTOR_TAB_IDS,
   INSPECTOR_TAB_LABELS,
@@ -11,18 +13,21 @@ import {
   inspectorFieldsFor,
   type InspectorTabId,
 } from "@/lib/homepage-studio/inspector-fields";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
+import type { HomepageStudioDocumentVersioned } from "@/lib/homepage-studio/document-version";
+import type { PlacementEdit } from "@/lib/homepage-studio/placement-edits";
 import type { HomepageStudioSectionId } from "@/lib/homepage-studio/sections";
 
 type CanvasContextualInspectorProps = {
   sectionId: HomepageStudioSectionId | null;
   tab: InspectorTabId;
-  document: HomepageStudioDocument | null;
+  document: HomepageStudioDocumentVersioned | null;
   issues: readonly string[];
   /** When true, fields are read-only (storage blocked / saving). */
   disabled: boolean;
   onTabChange: (tab: InspectorTabId) => void;
   onChange: (path: string, value: unknown) => void;
+  onPlacementEdit: (edit: PlacementEdit) => void;
+  onOpenButtons: () => void;
 };
 
 /**
@@ -37,6 +42,8 @@ export function CanvasContextualInspector({
   disabled,
   onTabChange,
   onChange,
+  onPlacementEdit,
+  onOpenButtons,
 }: CanvasContextualInspectorProps) {
   const baseId = useId();
   const entry = SECTION_NAVIGATOR_ENTRIES.find((item) => item.id === sectionId);
@@ -77,7 +84,14 @@ export function CanvasContextualInspector({
     );
   }
 
-  const fields = inspectorFieldsFor(sectionId, tab);
+  const fields = inspectorFieldsFor(sectionId, tab, document.schemaVersion);
+  const showButtons =
+    document.schemaVersion === 2 &&
+    tab === "content" &&
+    (sectionId === "hero" || sectionId === "contact");
+  const leadIds = new Set(sectionId === "hero" ? ["hero.name", "hero.credentials"] : []);
+  const leadFields = showButtons ? fields.filter((field) => leadIds.has(field.id)) : fields;
+  const trailingFields = showButtons ? fields.filter((field) => !leadIds.has(field.id)) : [];
 
   return (
     <section
@@ -137,9 +151,31 @@ export function CanvasContextualInspector({
         aria-labelledby={`${baseId}-tab-${tab}`}
         data-testid={`inspector-panel-${tab}`}
         tabIndex={0}
-        className="relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 pb-24 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-gold"
+        className="relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 pb-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-gold"
       >
-        {fields.map((field) => (
+        {leadFields.map((field) => (
+          <CanvasInspectorField
+            key={field.id}
+            field={field}
+            document={document}
+            issues={issues}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        ))}
+
+        {showButtons ? (
+          <CanvasPlacementEditor
+            document={document}
+            surface={sectionId === "contact" ? "contact" : "hero"}
+            issues={issues}
+            disabled={disabled}
+            onEdit={onPlacementEdit}
+            onOpenButtons={onOpenButtons}
+          />
+        ) : null}
+
+        {trailingFields.map((field) => (
           <CanvasInspectorField
             key={field.id}
             field={field}
@@ -171,12 +207,23 @@ export function CanvasContextualInspector({
           </div>
         ) : null}
 
+        {document.schemaVersion === 2 &&
+        tab === "settings" &&
+        (sectionId === "hero" || sectionId === "contact") ? (
+          <p
+            data-testid="v2-button-editing-later"
+            className="rounded-xl border border-sage-dark/30 bg-forest/60 p-3 text-xs text-sage-light"
+          >
+            {CUSTOM_BUTTONS_V2_FIELDS}
+          </p>
+        ) : null}
+
         {tab === "settings" ? (
           <div
             data-testid="inspector-fixed-facts"
             className="rounded-xl border border-sage-dark/30 bg-forest/60 p-3 text-xs text-sage-light"
           >
-            <p className="font-semibold text-white">Fixed in V1</p>
+            <p className="font-semibold text-white">Not edited here</p>
             <p className="mt-1">Section anchor: #{sectionId}</p>
             <p className="mt-1">{SECTION_FIXED_FACTS[sectionId]}</p>
           </div>

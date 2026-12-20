@@ -7,21 +7,22 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { assertIsolatedHomepageStudioTestDatabase } from "@/lib/homepage-studio/test-db-guard";
+import {
+  assertStudioSuiteDatabaseEnvironment,
+  classifyStudioDatabaseUrl,
+  guardOwnedSuiteMutation,
+} from "@/lib/homepage-studio/test-db-guard";
 import { HOMEPAGE_STUDIO_STATE_KEY } from "@/lib/homepage-studio/types";
 import { SITE_DESIGN_STATE_KEY } from "@/lib/site-design/types";
 import { cloneCanonicalSiteDesign } from "@/lib/site-design/defaults";
 
-const rawTestUrl =
-  process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() ||
-  process.env.SITE_DESIGN_TEST_DATABASE_URL?.trim() ||
-  "";
-const dbConfigured = rawTestUrl.length > 0;
+const rawTestUrl = process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() || "";
+const dbConfigured = classifyStudioDatabaseUrl(rawTestUrl) === "suite";
 
 if (dbConfigured) {
-  assertIsolatedHomepageStudioTestDatabase(rawTestUrl);
   process.env.DATABASE_URL = rawTestUrl;
   process.env.DIRECT_URL = rawTestUrl;
+  assertStudioSuiteDatabaseEnvironment(process.env);
 }
 
 type PrismaModule = typeof import("@/lib/prisma");
@@ -136,10 +137,12 @@ describe(
   { skip: !dbConfigured },
   () => {
     before(async () => {
+      guardOwnedSuiteMutation(process.env);
       prismaMod = await import("@/lib/prisma");
       service = await import("@/lib/homepage-studio/service");
       await applyMinimalH0();
       await ensureCmsAndDesign();
+      guardOwnedSuiteMutation(process.env);
       await prismaMod.prisma.homepageStudioState.deleteMany();
       await prismaMod.prisma.auditLog.deleteMany();
       await prismaMod.prisma.$executeRaw`

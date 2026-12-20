@@ -13,6 +13,10 @@ import {
   configuredHeadwayUrl,
   optionalHeadwayUrlSchema,
 } from "@/lib/headway-url";
+import {
+  generationZeroPublishedButtons,
+  publishedButtonsOnSurface,
+} from "@/lib/public-booking-buttons";
 import { FALLBACK_CONTENT, type SiteContent } from "@/lib/types";
 
 const repoRoot = path.resolve(
@@ -72,36 +76,50 @@ describe("reconciled profile save compatibility", () => {
 
 describe("public rendering and diagnostics", () => {
   it("hides Headway on the hero, contact section, and article CTA", () => {
+    const blank = profileWith("");
     const hero = renderToStaticMarkup(
-      createElement(Hero, { profile: profileWith("") }),
+      createElement(Hero, {
+        profile: blank,
+        buttons: publishedButtonsOnSurface(generationZeroPublishedButtons(blank), "hero"),
+      }),
     );
     assert.doesNotMatch(hero, /Book via Headway/);
     assert.match(hero, /View Psychology Today Profile/);
 
+    const filled = profileWith(FALLBACK_CONTENT.profile.headwayUrl);
     const heroWith = renderToStaticMarkup(
       createElement(Hero, {
-        profile: profileWith(FALLBACK_CONTENT.profile.headwayUrl),
+        profile: filled,
+        buttons: publishedButtonsOnSurface(generationZeroPublishedButtons(filled), "hero"),
       }),
     );
     assert.match(heroWith, /Book via Headway/);
 
+    const spaced = profileWith("   ");
     const contact = renderToStaticMarkup(
       createElement(Contact, {
-        profile: profileWith("   "),
+        profile: spaced,
         processSteps: FALLBACK_CONTENT.practice.processSteps,
+        buttons: publishedButtonsOnSurface(generationZeroPublishedButtons(spaced), "contact"),
       }),
     );
     assert.doesNotMatch(contact, />Headway</);
     assert.match(contact, /Psychology Today/);
 
+    const absent = profileWith("");
     assert.equal(
-      renderToStaticMarkup(createElement(ArticleHeadwayCta, { headwayUrl: "" })),
+      renderToStaticMarkup(
+        createElement(ArticleHeadwayCta, {
+          buttons: publishedButtonsOnSurface(generationZeroPublishedButtons(absent), "article"),
+        }),
+      ),
       "",
     );
+    const consult = profileWith("https://example.com/consult");
     assert.match(
       renderToStaticMarkup(
         createElement(ArticleHeadwayCta, {
-          headwayUrl: "https://example.com/consult",
+          buttons: publishedButtonsOnSurface(generationZeroPublishedButtons(consult), "article"),
         }),
       ),
       /Book a Consultation on Headway/,

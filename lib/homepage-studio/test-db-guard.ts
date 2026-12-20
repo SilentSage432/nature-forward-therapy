@@ -140,3 +140,90 @@ export function assertH53ProcessDatabaseEnvironment(
   }
   return { host: a.host, port: a.port, database: a.database };
 }
+
+/**
+ * Owned database for destructive Homepage Studio suites (NFT-STUDIO-009-H6-I).
+ * This name is allowlisted in source. Localhost alone does not qualify.
+ * The shared baseline `nft_h53_integration_test` is intentionally absent.
+ */
+export const STUDIO_SUITE_DATABASE_NAME = "nft_studio_009_h6i_suite";
+
+export const OWNED_STUDIO_SUITE_DATABASES = [STUDIO_SUITE_DATABASE_NAME] as const;
+
+/** Session lock so two destructive suite processes cannot share this database. */
+export const STUDIO_SUITE_ADVISORY_LOCK_KEY = 909_006_009;
+
+export type StudioDatabaseClass = "unset" | "baseline" | "suite";
+
+function refuseSuite(message: string): never {
+  throw new Error(message);
+}
+
+/**
+ * Classifies one URL for the destructive suite.
+ * An empty URL is unset. The shared baseline is recognized and is not a suite.
+ * Every other target throws. The message never includes credentials.
+ */
+export function classifyStudioDatabaseUrl(rawUrl: string | undefined | null): StudioDatabaseClass {
+  if (!rawUrl || !rawUrl.trim()) return "unset";
+  let identity: IsolatedDatabaseIdentity;
+  try {
+    identity = assertIsolatedHomepageStudioTestDatabase(rawUrl);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid database URL";
+    refuseSuite(`Refusing studio suite: ${message}`);
+  }
+  if (!hasExplicitPort(rawUrl)) {
+    refuseSuite("Refusing studio suite: the database URL must include an explicit port.");
+  }
+  if (identity.database === H53_DISPOSABLE_DATABASE_NAME) return "baseline";
+  if ((OWNED_STUDIO_SUITE_DATABASES as readonly string[]).includes(identity.database)) {
+    return "suite";
+  }
+  refuseSuite(
+    `Refusing studio suite: database "${identity.database}" is not an allowlisted owned suite database.`,
+  );
+}
+
+/**
+ * Process gate for the owned destructive suite. Both URLs must name that
+ * database on the same loopback host and explicit port. The shared baseline
+ * is refused. There is no environment flag that bypasses this check.
+ */
+export function assertStudioSuiteDatabaseEnvironment(
+  env: Record<string, string | undefined>,
+): H53ProcessDatabaseIdentity {
+  const database = env.DATABASE_URL?.trim();
+  const direct = env.DIRECT_URL?.trim();
+  if (!database || !direct) {
+    refuseSuite(
+      "Refusing studio suite: DATABASE_URL and DIRECT_URL must both be explicitly overridden for this process.",
+    );
+  }
+  const left = classifyStudioDatabaseUrl(database);
+  const right = classifyStudioDatabaseUrl(direct);
+  if (left === "baseline" || right === "baseline") {
+    refuseSuite(
+      `Refusing studio suite: ${H53_DISPOSABLE_DATABASE_NAME} is the shared baseline and is not the owned suite database.`,
+    );
+  }
+  if (left !== "suite" || right !== "suite") {
+    refuseSuite("Refusing studio suite: both URLs must name the owned suite database.");
+  }
+  const a = fingerprintDatabaseUrl(database);
+  const b = fingerprintDatabaseUrl(direct);
+  if (a.host !== b.host || a.port !== b.port || a.database !== b.database) {
+    refuseSuite("Refusing studio suite: DATABASE_URL and DIRECT_URL resolve to different targets.");
+  }
+  return { host: a.host, port: a.port, database: a.database };
+}
+
+/**
+ * Fail closed before a DELETE, TRUNCATE, or fixture replacement.
+ * Callers that only want to skip the shared baseline must classify first.
+ */
+export function guardOwnedSuiteMutation(
+  env: Record<string, string | undefined>,
+): H53ProcessDatabaseIdentity {
+  return assertStudioSuiteDatabaseEnvironment(env);
+}

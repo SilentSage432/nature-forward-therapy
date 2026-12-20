@@ -1,22 +1,11 @@
-import { configuredHeadwayUrl } from "@/lib/headway-url";
+import { PublicBookingLinks } from "@/components/public/PublicBookingLinks";
+import type { PublishedButton } from "@/lib/public-booking-buttons";
 
 type ArticleHeadwayCtaProps = {
-  headwayUrl: string;
+  buttons: readonly PublishedButton[];
 };
 
-/** Article consultation button. Renders nothing when Headway is absent or invalid. */
-export function ArticleHeadwayCta({ headwayUrl }: ArticleHeadwayCtaProps) {
-  const href = configuredHeadwayUrl(headwayUrl);
-  if (!href) return null;
-
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="btn-gold mt-6 inline-flex items-center justify-center rounded-lg px-5 py-3 font-heading text-sm font-semibold"
-    >
-      Book a Consultation on Headway
-    </a>
-  );
+/** Article consultation buttons from one published snapshot. Renders nothing when that list is empty. */
+export function ArticleHeadwayCta({ buttons }: ArticleHeadwayCtaProps) {
+  return <PublicBookingLinks buttons={buttons} layout="article" />;
 }

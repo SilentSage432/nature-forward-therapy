@@ -1,8 +1,9 @@
 import {
-  parseHomepageStudioDocument,
-  type HomepageStudioDocument,
-  type HomepageStudioParseResult,
-} from "@/lib/homepage-studio/schema";
+  parseHomepageStudioDocumentByVersion,
+  type HomepageStudioDocumentVersioned,
+  type HomepageStudioVersionedParseResult,
+} from "@/lib/homepage-studio/document-version";
+import type { HomepageStudioParseFailure } from "@/lib/homepage-studio/schema";
 
 /**
  * Preview document precedence for an authenticated Studio editing session:
@@ -29,7 +30,7 @@ export type ResolvePreviewDocumentInput = {
 
 export type ResolvePreviewDocumentSuccess = {
   ok: true;
-  document: HomepageStudioDocument;
+  document: HomepageStudioDocumentVersioned;
   source: PreviewDocumentSource;
 };
 
@@ -40,7 +41,7 @@ export type ResolvePreviewDocumentFailure = {
    * but invalid. Live fallback is suppressed in that case.
    */
   blockedSource: "unsaved-client" | "persisted-draft";
-  parse: HomepageStudioParseResult & { ok: false };
+  parse: HomepageStudioParseFailure;
   message: string;
 };
 
@@ -55,9 +56,9 @@ export type ResolvePreviewDocumentResult =
 
 function tryParse(
   value: unknown | null | undefined,
-): HomepageStudioParseResult | null {
+): HomepageStudioVersionedParseResult | null {
   if (value == null) return null;
-  return parseHomepageStudioDocument(value);
+  return parseHomepageStudioDocumentByVersion(value);
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   type EnsureOutcome,
   type SaveOutcome,
 } from "@/lib/homepage-studio/canvas-state";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
+import type { HomepageStudioCanvasDocument } from "@/lib/homepage-studio/canvas-state";
 
 /**
  * Save / ensure / conflict orchestration for the canvas workspace.
@@ -18,14 +18,19 @@ import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
 export type LoadDraftOutcome =
   | {
       ok: true;
-      data: { document: HomepageStudioDocument; draftRevision: number };
+      data: {
+        document: HomepageStudioCanvasDocument;
+        draftRevision: number;
+        draftFingerprint: string;
+      };
     }
   | { ok: false; code: string; message: string };
 
 export type CanvasServerCallbacks = {
   saveDraft: (input: {
     expectedDraftRevision: number;
-    document: HomepageStudioDocument;
+    expectedDraftFingerprint: string | null;
+    document: HomepageStudioCanvasDocument;
   }) => Promise<SaveOutcome>;
   loadDraft: () => Promise<LoadDraftOutcome>;
   ensureDraft: () => Promise<EnsureOutcome>;
@@ -53,6 +58,7 @@ export async function runCanvasSave(
   try {
     outcome = await callbacks.saveDraft({
       expectedDraftRevision: state.persisted.draftRevision,
+      expectedDraftFingerprint: state.persisted.draftFingerprint,
       document,
     });
   } catch {

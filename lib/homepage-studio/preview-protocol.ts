@@ -1,7 +1,7 @@
 import {
-  parseHomepageStudioDocument,
-  type HomepageStudioDocument,
-} from "@/lib/homepage-studio/schema";
+  parseHomepageStudioDocumentByVersion,
+  type HomepageStudioDocumentVersioned,
+} from "@/lib/homepage-studio/document-version";
 import {
   isHomepageStudioSectionId,
   type HomepageStudioSectionId,
@@ -49,7 +49,25 @@ export type HomepageStudioPreviewSetDocumentMessage = {
   type: "HOMEPAGE_STUDIO_PREVIEW_SET_DOCUMENT";
   /** Monotonic parent sequence — iframe ignores older sequences. */
   sequence: number;
-  document: HomepageStudioDocument;
+  document: HomepageStudioDocumentVersioned;
+};
+
+export const HOMEPAGE_STUDIO_PREVIEW_VIEWS = ["homepage", "article"] as const;
+
+export type HomepageStudioPreviewView = (typeof HOMEPAGE_STUDIO_PREVIEW_VIEWS)[number];
+
+export function isHomepageStudioPreviewView(
+  value: unknown,
+): value is HomepageStudioPreviewView {
+  return value === "homepage" || value === "article";
+}
+
+export type HomepageStudioPreviewSetViewMessage = {
+  source: typeof HOMEPAGE_STUDIO_PREVIEW_SOURCE;
+  protocolVersion: typeof HOMEPAGE_STUDIO_PREVIEW_PROTOCOL_VERSION;
+  type: "HOMEPAGE_STUDIO_PREVIEW_SET_VIEW";
+  sequence: number;
+  view: HomepageStudioPreviewView;
 };
 
 export type HomepageStudioPreviewSetViewportMessage = {
@@ -114,6 +132,7 @@ export type HomepageStudioPreviewMessage =
   | HomepageStudioPreviewReadyMessage
   | HomepageStudioPreviewRequestReadyMessage
   | HomepageStudioPreviewSetDocumentMessage
+  | HomepageStudioPreviewSetViewMessage
   | HomepageStudioPreviewSetViewportMessage
   | HomepageStudioPreviewEnableSelectionMessage
   | HomepageStudioPreviewSetSelectionMessage
@@ -135,7 +154,8 @@ export type HomepageStudioPreviewParseFailure = {
     | "invalid-document-id"
     | "invalid-sequence"
     | "invalid-section"
-    | "invalid-viewport";
+    | "invalid-viewport"
+    | "invalid-view";
 };
 
 export type HomepageStudioPreviewParseSuccess = {
@@ -228,7 +248,7 @@ export function parseHomepageStudioPreviewMessage(
       if (!isNonNegativeInt(message.sequence)) {
         return { ok: false, reason: "invalid-sequence" };
       }
-      const parsed = parseHomepageStudioDocument(message.document);
+      const parsed = parseHomepageStudioDocumentByVersion(message.document);
       if (!parsed.ok) {
         return { ok: false, reason: "invalid-document" };
       }
@@ -240,6 +260,24 @@ export function parseHomepageStudioPreviewMessage(
           type: "HOMEPAGE_STUDIO_PREVIEW_SET_DOCUMENT",
           sequence: message.sequence,
           document: parsed.document,
+        },
+      };
+    }
+    case "HOMEPAGE_STUDIO_PREVIEW_SET_VIEW": {
+      if (!isNonNegativeInt(message.sequence)) {
+        return { ok: false, reason: "invalid-sequence" };
+      }
+      if (!isHomepageStudioPreviewView(message.view)) {
+        return { ok: false, reason: "invalid-view" };
+      }
+      return {
+        ok: true,
+        message: {
+          source: HOMEPAGE_STUDIO_PREVIEW_SOURCE,
+          protocolVersion: HOMEPAGE_STUDIO_PREVIEW_PROTOCOL_VERSION,
+          type: "HOMEPAGE_STUDIO_PREVIEW_SET_VIEW",
+          sequence: message.sequence,
+          view: message.view,
         },
       };
     }
@@ -399,7 +437,7 @@ export function createHomepageStudioPreviewRequestReadyMessage(): HomepageStudio
 
 export function createHomepageStudioPreviewSetDocumentMessage(input: {
   sequence: number;
-  document: HomepageStudioDocument;
+  document: HomepageStudioDocumentVersioned;
 }): HomepageStudioPreviewSetDocumentMessage {
   return {
     source: HOMEPAGE_STUDIO_PREVIEW_SOURCE,
@@ -407,6 +445,19 @@ export function createHomepageStudioPreviewSetDocumentMessage(input: {
     type: "HOMEPAGE_STUDIO_PREVIEW_SET_DOCUMENT",
     sequence: input.sequence,
     document: input.document,
+  };
+}
+
+export function createHomepageStudioPreviewSetViewMessage(input: {
+  sequence: number;
+  view: HomepageStudioPreviewView;
+}): HomepageStudioPreviewSetViewMessage {
+  return {
+    source: HOMEPAGE_STUDIO_PREVIEW_SOURCE,
+    protocolVersion: HOMEPAGE_STUDIO_PREVIEW_PROTOCOL_VERSION,
+    type: "HOMEPAGE_STUDIO_PREVIEW_SET_VIEW",
+    sequence: input.sequence,
+    view: input.view,
   };
 }
 

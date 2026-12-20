@@ -52,7 +52,7 @@ import {
   getHomepageStudioPreviewViewport,
 } from "@/lib/homepage-studio/preview-viewport";
 import { HOMEPAGE_STUDIO_SECTION_IDS } from "@/lib/homepage-studio/sections";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
+import type { HomepageStudioCanvasDocument } from "@/lib/homepage-studio/canvas-state";
 import { sampleHomepageStudioDocument } from "@/lib/homepage-studio/test-fixtures";
 
 const repoRoot = path.resolve(
@@ -71,12 +71,13 @@ function readCode(rel: string): string {
 }
 
 function persisted(
-  document: HomepageStudioDocument,
+  document: HomepageStudioCanvasDocument,
   draftRevision = 3,
 ): PersistedCanvasDraft {
   return {
     document,
     draftRevision,
+    draftFingerprint: null,
     publishedRevision: 0,
     baselineCanonicalEpoch: 0,
     baselineContentFingerprint: "fp",
@@ -443,7 +444,14 @@ describe("H5 storage states and explicit unavailable behavior", () => {
 });
 
 function makeCallbacks(overrides: Partial<CanvasServerCallbacks>) {
-  const calls = { save: [] as Array<{ expectedDraftRevision: number; document: HomepageStudioDocument }>, load: 0 };
+  const calls = {
+    save: [] as Array<{
+      expectedDraftRevision: number;
+      expectedDraftFingerprint: string | null;
+      document: HomepageStudioCanvasDocument;
+    }>,
+    load: 0,
+  };
   const callbacks: CanvasServerCallbacks = {
     saveDraft: async (input) => {
       calls.save.push(input);
@@ -452,6 +460,7 @@ function makeCallbacks(overrides: Partial<CanvasServerCallbacks>) {
         data: {
           document: input.document,
           draftRevision: input.expectedDraftRevision + 1,
+          draftFingerprint: "fp",
           publishedRevision: 0,
           baselineCanonicalEpoch: 0,
           baselineContentFingerprint: "fp",
@@ -513,6 +522,7 @@ describe("H5 Save Draft integration (H3 contract, injected)", () => {
         data: {
           document: savingDoc,
           draftRevision: 4,
+          draftFingerprint: "fp",
           publishedRevision: 0,
           baselineCanonicalEpoch: 0,
           baselineContentFingerprint: "fp",
@@ -590,7 +600,7 @@ describe("H5 draft conflict handling", () => {
       }),
       loadDraft: async () => ({
         ok: true,
-        data: { document: remoteDoc, draftRevision: 7 },
+        data: { document: remoteDoc, draftRevision: 7, draftFingerprint: "remote-fp" },
       }),
     });
     state = await save(state, callbacks);
@@ -615,11 +625,12 @@ describe("H5 draft conflict handling", () => {
     assert.equal(selectIsDirty(after), false);
   });
 
-  it("keep-mine advances only the revision token; the NEXT explicit save overwrites", async () => {
+  it("keep-mine advances the revision and stored fingerprint; the local document stays", async () => {
     const { state } = await conflicted();
     const kept = reduce(state, { type: "conflict-keep-mine" });
     assert.equal(kept.local?.content.profile.name, "Mine");
     assert.equal(kept.persisted?.draftRevision, 7);
+    assert.equal(kept.persisted?.draftFingerprint, "remote-fp");
     assert.equal(kept.conflict, null);
     assert.equal(selectIsDirty(kept), true);
 
@@ -794,8 +805,13 @@ describe("H5 activation, security, and isolation (source contracts)", () => {
     const files = [
       "components/admin/studio/CanvasDesignWorkspace.tsx",
       "components/admin/studio/CanvasContextualInspector.tsx",
+      "components/admin/studio/CanvasPlacementEditor.tsx",
       "components/admin/studio/CanvasInspectorField.tsx",
       "components/admin/studio/CanvasSectionNavigator.tsx",
+      "components/admin/studio/CanvasButtonsTool.tsx",
+      "components/admin/studio/HomepageStudioArticlePreview.tsx",
+      "lib/homepage-studio/buttons-tool.ts",
+      "lib/homepage-studio/destination-edits.ts",
       "lib/homepage-studio/canvas-state.ts",
       "lib/homepage-studio/canvas-save-flow.ts",
       "lib/homepage-studio/inspector-fields.ts",
@@ -827,6 +843,9 @@ describe("H5 activation, security, and isolation (source contracts)", () => {
       /resetHomepageStudioDraftFromLive|runHomepageCmsMutation|publishSiteDesign|saveSiteDesignDraft|updateProfile|revalidate|@\/lib\/prisma/,
     );
     assert.match(actions, /saveHomepageStudioDraft\(/);
+    assert.match(actions, /saveVersionedHomepageStudioDraft\(/);
+    assert.match(actions, /upgradeHomepageStudioDraftToV2/);
+    assert.match(actions, /reviewHomepageStudioDraftUpgrade/);
   });
 
   it("initial load is read-only: no ensure, save, or reset, and no CMS/SiteDesign writers", () => {
@@ -835,7 +854,8 @@ describe("H5 activation, security, and isolation (source contracts)", () => {
       load,
       /ensureHomepageStudioWorkspace|saveHomepageStudioDraft|resetHomepageStudioDraftFromLive|runHomepageCmsMutation|publishSiteDesign|\.create\(|\.update\(|\.upsert\(|\.delete\(|revalidate/,
     );
-    assert.match(load, /loadHomepageStudioWorkspace/);
+    assert.match(load, /loadVersionedHomepageStudioDraft/);
+    assert.doesNotMatch(load, /loadHomepageStudioWorkspace/);
   });
 
   it("only the explicit ensure action may create H3 rows, and only from a button", () => {

@@ -12,10 +12,10 @@
  *
  * Prints one JSON line to stdout. Never prints connection strings.
  */
-import { assertH53ProcessDatabaseEnvironment } from "@/lib/homepage-studio/test-db-guard";
+import { assertStudioSuiteDatabaseEnvironment } from "@/lib/homepage-studio/test-db-guard";
 
 async function main() {
-  assertH53ProcessDatabaseEnvironment(process.env);
+  assertStudioSuiteDatabaseEnvironment(process.env);
   const total = Number(process.env.H54_POOL_MUTATIONS ?? "10");
   process.env.HOMEPAGE_CANONICAL_EPOCH_WRITES = process.env.H54_POOL_EPOCH_ON === "0" ? "" : "1";
   if (!process.env.HOMEPAGE_CANONICAL_EPOCH_WRITES) delete process.env.HOMEPAGE_CANONICAL_EPOCH_WRITES;

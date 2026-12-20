@@ -2,17 +2,18 @@ import Image from "next/image";
 import type { CSSProperties } from "react";
 import { AtmosphereGlow } from "@/components/AtmosphereGlow";
 import { BotanicalLine } from "@/components/BotanicalLine";
+import { PublicBookingLinks } from "@/components/public/PublicBookingLinks";
 import { isDefaultHeroBackground } from "@/lib/hero-background";
-import { configuredHeadwayUrl } from "@/lib/headway-url";
+import type { PublishedButton } from "@/lib/public-booking-buttons";
 import type { SiteContent } from "@/lib/types";
 
 type HeroProps = {
   profile: SiteContent["profile"];
+  buttons: readonly PublishedButton[];
 };
 
-export function Hero({ profile }: HeroProps) {
+export function Hero({ profile, buttons }: HeroProps) {
   const displayName = `${profile.name}, ${profile.credentials}`;
-  const headwayUrl = configuredHeadwayUrl(profile.headwayUrl);
   const useOptimizedDefault = isDefaultHeroBackground(profile.heroBackgroundUrl);
   const heroStyle = useOptimizedDefault
     ? undefined
@@ -55,24 +56,7 @@ export function Hero({ profile }: HeroProps) {
           {profile.tagline}
         </p>
         <div className="animate-slide-up delay-4 flex w-full max-w-md flex-col items-stretch justify-center gap-3 sm:max-w-none sm:flex-row sm:items-center sm:gap-4">
-          {headwayUrl ? (
-            <a
-              href={headwayUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-gold site-accent-fg w-full rounded-lg px-8 py-4 text-center font-heading font-semibold sm:w-auto"
-            >
-              Book via Headway
-            </a>
-          ) : null}
-          <a
-            href={profile.psychologyTodayUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-outline w-full rounded-lg px-8 py-4 text-center font-heading font-semibold sm:w-auto"
-          >
-            View Psychology Today Profile
-          </a>
+          <PublicBookingLinks buttons={buttons} layout="hero" />
         </div>
       </div>
     </section>

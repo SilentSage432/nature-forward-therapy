@@ -134,13 +134,26 @@ export function isHomepageStudioEditablePath(path: string): boolean {
   return HOMEPAGE_STUDIO_EDITABLE_PATHS.includes(path);
 }
 
+const LEGACY_PROFILE_URL_PATHS = new Set([
+  "content.profile.headwayUrl",
+  "content.profile.psychologyTodayUrl",
+]);
+
+/** Profile URL columns. Version 2 preview does not read these fields. */
+export function isLegacyProfileUrlPath(path: string): boolean {
+  return LEGACY_PROFILE_URL_PATHS.has(path);
+}
+
 export function inspectorFieldsFor(
   sectionId: HomepageStudioSectionId,
   tab: InspectorTabId,
+  schemaVersion?: 1 | 2,
 ): InspectorField[] {
-  return INSPECTOR_FIELDS.filter(
-    (field) => field.sectionId === sectionId && field.tab === tab,
-  );
+  return INSPECTOR_FIELDS.filter((field) => {
+    if (field.sectionId !== sectionId || field.tab !== tab) return false;
+    if (schemaVersion === 2 && isLegacyProfileUrlPath(field.path)) return false;
+    return true;
+  });
 }
 
 /** Validation issues (`path: message`) belonging to a field path. */
@@ -166,10 +179,10 @@ export const SECTION_NAVIGATOR_ENTRIES: readonly SectionNavigatorEntry[] = [
   { id: "contact", label: "Contact", description: "Steps, contact details, image" },
 ];
 
-/** Fixed facts shown read-only under Settings (never editable in V1). */
+/** Fixed facts shown read-only under Settings. */
 export const SECTION_FIXED_FACTS: Record<HomepageStudioSectionId, string> = {
-  hero: "Section order, visibility, and layout are fixed in Homepage Studio V1 and are not editable here.",
-  about: "Section order, visibility, and layout are fixed in Homepage Studio V1 and are not editable here.",
-  specialties: "Section order, visibility, and layout are fixed in Homepage Studio V1 and are not editable here. Section headings are built into the site and are not part of the document.",
-  contact: "Section order, visibility, and layout are fixed in Homepage Studio V1 and are not editable here.",
+  hero: "Section order, visibility, and layout stay as they are and are not edited here.",
+  about: "Section order, visibility, and layout stay as they are and are not edited here.",
+  specialties: "Section order, visibility, and layout stay as they are and are not edited here. Section headings are built into the site and are not part of the document.",
+  contact: "Section order, visibility, and layout stay as they are and are not edited here.",
 };

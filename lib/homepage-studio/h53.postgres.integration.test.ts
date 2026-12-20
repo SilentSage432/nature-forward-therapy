@@ -1,11 +1,12 @@
 /**
  * NFT-STUDIO-009-H5.3 — real PostgreSQL verification of the H0–H3 contracts.
  *
- * SAFETY: runs ONLY against the dedicated disposable database
- * `nft_h53_integration_test` on a loopback host with an explicit port.
- * The per-process gate (`assertH53ProcessDatabaseEnvironment`) runs before any
+ * SAFETY: runs ONLY against the owned suite database
+ * `nft_studio_009_h6i_suite` on a loopback host with an explicit port.
+ * The shared baseline `nft_h53_integration_test` is refused.
+ * The per-process gate (`assertStudioSuiteDatabaseEnvironment`) runs before any
  * Prisma client is created. When HOMEPAGE_STUDIO_TEST_DATABASE_URL does not
- * name that database the whole suite SKIPS (it never falls back to .env).
+ * name the owned suite database the whole suite SKIPS.
  *
  * What this file proves against real PostgreSQL (not mocks):
  *  - H0 SQL: tables, indexes, epoch singleton, idempotent re-apply, no
@@ -31,10 +32,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { after, before, describe, it } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import {
-  H53_DISPOSABLE_DATABASE_NAME,
-  assertH53ProcessDatabaseEnvironment,
+  STUDIO_SUITE_DATABASE_NAME,
+  assertStudioSuiteDatabaseEnvironment,
+  classifyStudioDatabaseUrl,
+  guardOwnedSuiteMutation,
 } from "@/lib/homepage-studio/test-db-guard";
-import { fingerprintDatabaseUrl } from "@/lib/site-design/test-db-guard";
 import { SITE_DESIGN_STATE_KEY } from "@/lib/site-design/types";
 import { cloneCanonicalSiteDesign } from "@/lib/site-design/defaults";
 import { FALLBACK_CONTENT } from "@/lib/types";
@@ -45,12 +47,7 @@ const PAYMENTS = FALLBACK_CONTENT.practice.paymentMethods;
 const rawUrl = process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() || "";
 
 function namesH53Database(url: string): boolean {
-  if (!url) return false;
-  try {
-    return fingerprintDatabaseUrl(url).database === H53_DISPOSABLE_DATABASE_NAME;
-  } catch {
-    return false;
-  }
+  return classifyStudioDatabaseUrl(url) === "suite";
 }
 
 const enabled = namesH53Database(rawUrl);
@@ -59,7 +56,7 @@ if (enabled) {
   // Gate FIRST: effective env for this exact process must be provably local.
   process.env.DATABASE_URL = rawUrl;
   process.env.DIRECT_URL = rawUrl;
-  assertH53ProcessDatabaseEnvironment(process.env);
+  assertStudioSuiteDatabaseEnvironment(process.env);
 }
 
 type PrismaMod = typeof import("@/lib/prisma");
@@ -281,6 +278,7 @@ async function snapshotLive() {
 }
 
 async function seedFixtures() {
+  guardOwnedSuiteMutation(process.env);
   if (!(await probe.practitionerProfile.findFirst())) {
     await probe.practitionerProfile.create({
       data: {
@@ -359,7 +357,8 @@ describe(
       epochMod = await import("@/lib/homepage-studio/canonical-epoch");
       await seedFixtures();
       await removeAuditProbe();
-      // Deterministic counts: the disposable database holds no history we need.
+      // The owned suite database contains only synthetic fixtures.
+      guardOwnedSuiteMutation(process.env);
       await sql(`DELETE FROM "AuditLog"`);
       setEpochWrites(false);
     });
@@ -377,7 +376,7 @@ describe(
         const rows = await sql<{ db: string; addr: string; port: number }>(
           `SELECT current_database() AS db, host(inet_server_addr()) AS addr, inet_server_port() AS port`,
         );
-        assert.equal(rows[0].db, H53_DISPOSABLE_DATABASE_NAME);
+        assert.equal(rows[0].db, STUDIO_SUITE_DATABASE_NAME);
         assert.ok(["127.0.0.1", "::1"].includes(rows[0].addr));
         assert.equal(String(rows[0].port), "5432");
       });

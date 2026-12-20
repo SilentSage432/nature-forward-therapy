@@ -16,6 +16,10 @@ import {
   practitionerProfileUpdateSchema,
 } from "@/lib/profile-fields";
 import { cloneCanonicalSiteDesign } from "@/lib/site-design/defaults";
+import {
+  generationZeroPublishedButtons,
+  publishedButtonsOnSurface,
+} from "@/lib/public-booking-buttons";
 import { FALLBACK_CONTENT, type SiteContent } from "@/lib/types";
 
 function profileInput(headwayUrl: unknown, psychologyTodayUrl?: unknown) {
@@ -38,6 +42,10 @@ function profileInput(headwayUrl: unknown, psychologyTodayUrl?: unknown) {
 
 function profileWith(headwayUrl: string): SiteContent["profile"] {
   return { ...FALLBACK_CONTENT.profile, headwayUrl };
+}
+
+function surface(kind: "hero" | "contact" | "article", value: SiteContent["profile"]) {
+  return publishedButtonsOnSurface(generationZeroPublishedButtons(value), kind);
 }
 
 describe("optional Headway URL validation", () => {
@@ -100,15 +108,17 @@ describe("public Headway rendering", () => {
   const steps = FALLBACK_CONTENT.practice.processSteps;
 
   it("renders the hero Headway CTA only when a URL is configured", () => {
+    const filled = profileWith(FALLBACK_CONTENT.profile.headwayUrl);
     const withHeadway = renderToStaticMarkup(
-      createElement(Hero, { profile: profileWith(FALLBACK_CONTENT.profile.headwayUrl) }),
+      createElement(Hero, { profile: filled, buttons: surface("hero", filled) }),
     );
     assert.match(withHeadway, /Book via Headway/);
     assert.match(withHeadway, /View Psychology Today Profile/);
     assert.match(withHeadway, /care\.headway\.co/);
 
+    const blank = profileWith("");
     const without = renderToStaticMarkup(
-      createElement(Hero, { profile: profileWith("") }),
+      createElement(Hero, { profile: blank, buttons: surface("hero", blank) }),
     );
     assert.doesNotMatch(without, /Book via Headway/);
     assert.doesNotMatch(without, /href=""/);
@@ -120,20 +130,24 @@ describe("public Headway rendering", () => {
       ...profileWith(headwayUrl),
       contactImageUrl: "/images/nicole.jpg",
     });
+    const present = contactProfile("https://example.com/headway");
     const withHeadway = renderToStaticMarkup(
       createElement(Contact, {
-        profile: contactProfile("https://example.com/headway"),
+        profile: present,
         processSteps: steps,
+        buttons: surface("contact", present),
       }),
     );
     assert.match(withHeadway, />Headway</);
     assert.match(withHeadway, /Psychology Today/);
     assert.match(withHeadway, /Take the Next Step/);
 
+    const spaced = contactProfile("   ");
     const without = renderToStaticMarkup(
       createElement(Contact, {
-        profile: contactProfile("   "),
+        profile: spaced,
         processSteps: steps,
+        buttons: surface("contact", spaced),
       }),
     );
     assert.doesNotMatch(without, />Headway</);
@@ -144,20 +158,19 @@ describe("public Headway rendering", () => {
   });
 
   it("hides the article consultation CTA when Headway is absent", () => {
+    const consult = profileWith("https://example.com/consult");
     const withHeadway = renderToStaticMarkup(
-      createElement(ArticleHeadwayCta, {
-        headwayUrl: "https://example.com/consult",
-      }),
+      createElement(ArticleHeadwayCta, { buttons: surface("article", consult) }),
     );
     assert.match(withHeadway, /Book a Consultation on Headway/);
     assert.match(withHeadway, /href="https:\/\/example.com\/consult"/);
 
     const without = renderToStaticMarkup(
-      createElement(ArticleHeadwayCta, { headwayUrl: "" }),
+      createElement(ArticleHeadwayCta, { buttons: surface("article", profileWith("")) }),
     );
     assert.equal(without, "");
     const invalid = renderToStaticMarkup(
-      createElement(ArticleHeadwayCta, { headwayUrl: "not a url" }),
+      createElement(ArticleHeadwayCta, { buttons: surface("article", profileWith("not a url")) }),
     );
     assert.equal(invalid, "");
   });
@@ -220,7 +233,7 @@ describe("HomepageStudioDocument V1 Headway compatibility", () => {
 
     const content = siteContentFromHomepageStudioDocument(parsed.document);
     const preview = renderToStaticMarkup(
-      createElement(Hero, { profile: content.profile }),
+      createElement(Hero, { profile: content.profile, buttons: surface("hero", content.profile) }),
     );
     assert.doesNotMatch(preview, /Book via Headway/);
     assert.match(preview, /View Psychology Today Profile/);

@@ -10,6 +10,7 @@ export const CACHE_TAGS = {
   articles: "articles",
   bookshelf: "bookshelf",
   siteDesign: "site-design",
+  publishedButtons: "published-buttons",
   maintenance: "maintenance-mode",
 } as const;
 

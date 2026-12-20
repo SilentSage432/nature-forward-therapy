@@ -1,3 +1,4 @@
+import type { HomepageStudioDocumentV2 } from "@/lib/homepage-studio/document-version";
 import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
 import type { UnsupportedCanonicalValue } from "@/lib/homepage-studio/canonical-compat";
 
@@ -131,6 +132,72 @@ export type StudioOperationError = {
   message: string;
 };
 
+/**
+ * The stored draft is Homepage Studio document version 2.
+ * Version 1 load, save, and reset must refuse it instead of rewriting it.
+ */
+export type StudioOperationDraftUpgraded = {
+  ok: false;
+  code: "DRAFT_UPGRADED";
+  message: string;
+  data?: HomepageStudioWorkspaceInvalid;
+};
+
+export type StudioOperationStaleFingerprint = {
+  ok: false;
+  code: "STALE_FINGERPRINT";
+  message: string;
+};
+
+export type StudioOperationVersionMismatch = {
+  ok: false;
+  code: "VERSION_MISMATCH";
+  message: string;
+  storedSchemaVersion?: 1 | 2;
+  requestedSchemaVersion?: 1 | 2;
+};
+
+export type StudioOperationUnsupportedSchemaVersion = {
+  ok: false;
+  code: "UNSUPPORTED_SCHEMA_VERSION";
+  message: string;
+  data?: HomepageStudioWorkspaceInvalid;
+};
+
+/**
+ * Result of the internal version-aware loader and version 2 save.
+ * Version 1 canvas operations keep `StudioOperationResult` and do not
+ * return these extra codes.
+ */
+export type VersionedDraftOperationResult<T> =
+  | StudioOperationResult<T>
+  | StudioOperationStaleFingerprint
+  | StudioOperationVersionMismatch
+  | StudioOperationUnsupportedSchemaVersion;
+
+/**
+ * A stored draft parsed by its own schemaVersion.
+ * Version 1 and version 2 are different documents. Callers branch on
+ * `schemaVersion` before reading `document`.
+ */
+export type VersionedHomepageStudioDraft = {
+  draftRevision: number;
+  publishedRevision: number;
+  baselineCanonicalEpoch: number;
+  baselineContentFingerprint: string;
+  /**
+   * Hash of this draft under its own schema version.
+   * Version 1 is the existing content fingerprint. Version 2 includes links.
+   * This is not `baselineContentFingerprint`.
+   */
+  draftFingerprint: string;
+  draftUpdatedAt: string | null;
+  draftUpdatedByEmail: string | null;
+} & (
+  | { schemaVersion: 1; document: HomepageStudioDocument }
+  | { schemaVersion: 2; document: HomepageStudioDocumentV2 }
+);
+
 export type StudioOperationResult<T> =
   | StudioOperationOk<T>
   | StudioOperationUnauthorized
@@ -139,6 +206,7 @@ export type StudioOperationResult<T> =
   | StudioOperationNotFound
   | StudioOperationUnavailable
   | StudioOperationUnsupportedContent
+  | StudioOperationDraftUpgraded
   | StudioOperationError;
 
 /**

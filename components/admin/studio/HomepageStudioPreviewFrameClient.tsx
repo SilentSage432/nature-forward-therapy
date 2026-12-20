@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { HomepageStudioArticlePreview } from "@/components/admin/studio/HomepageStudioArticlePreview";
 import { HomepageStudioPreviewRenderer } from "@/components/admin/studio/HomepageStudioPreviewRenderer";
 import {
   createHomepageStudioPreviewReadyMessage,
@@ -15,7 +16,8 @@ import {
   parseHomepageStudioPreviewMessage,
   shouldApplyHomepageStudioPreviewSequence,
 } from "@/lib/homepage-studio/preview-protocol";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
+import type { HomepageStudioDocumentVersioned } from "@/lib/homepage-studio/document-version";
+import type { HomepageStudioPreviewView } from "@/lib/homepage-studio/preview-protocol";
 import type { HomepageStudioPreviewViewportMode } from "@/lib/homepage-studio/preview-viewport";
 import {
   resolveHomepageStudioSectionId,
@@ -25,7 +27,7 @@ import { createStudioPreviewDocumentId } from "@/lib/site-design/preview-handsha
 
 type FrameStatus =
   | { kind: "awaiting-document" }
-  | { kind: "ready"; document: HomepageStudioDocument }
+  | { kind: "ready"; document: HomepageStudioDocumentVersioned }
   | { kind: "validation-error"; message: string; issues: string[] };
 
 type RenderBoundaryProps = {
@@ -90,6 +92,7 @@ export function HomepageStudioPreviewFrameClient() {
   const [selectionEnabled, setSelectionEnabled] = useState(false);
   const [viewportMode, setViewportMode] =
     useState<HomepageStudioPreviewViewportMode>("desktop");
+  const [view, setView] = useState<HomepageStudioPreviewView>("homepage");
 
   const lastAppliedSequenceRef = useRef(0);
   const outboundSequenceRef = useRef(0);
@@ -147,6 +150,12 @@ export function HomepageStudioPreviewFrameClient() {
         documentVersionRef.current += 1;
         setDocumentVersion(documentVersionRef.current);
         setStatus({ kind: "ready", document: msg.document });
+        return;
+      }
+
+      if (msg.type === "HOMEPAGE_STUDIO_PREVIEW_SET_VIEW") {
+        lastAppliedSequenceRef.current = msg.sequence;
+        setView(msg.view);
         return;
       }
 
@@ -289,16 +298,32 @@ export function HomepageStudioPreviewFrameClient() {
       data-homepage-studio-preview-document={documentId}
       data-homepage-studio-preview-version={documentVersion}
       data-viewport-mode={viewportMode}
+      data-preview-view={view}
     >
       <RenderBoundary
-        resetKey={String(documentVersion)}
+        resetKey={`${documentVersion}:${view}`}
         onError={reportRenderError}
       >
-        <HomepageStudioPreviewRenderer
-          document={status.document}
-          selectedSectionId={selectedSectionId}
-          selectionEnabled={selectionEnabled}
-        />
+        {view === "article" ? (
+          status.document.schemaVersion === 2 ? (
+            <HomepageStudioArticlePreview document={status.document} />
+          ) : (
+            <div
+              role="status"
+              className="bg-forest p-6 text-sm text-sage-light"
+              data-testid="article-preview-unavailable"
+            >
+              Article preview is available after custom buttons are enabled.
+              The homepage preview is unchanged.
+            </div>
+          )
+        ) : (
+          <HomepageStudioPreviewRenderer
+            document={status.document}
+            selectedSectionId={selectedSectionId}
+            selectionEnabled={selectionEnabled}
+          />
+        )}
       </RenderBoundary>
     </div>
   );

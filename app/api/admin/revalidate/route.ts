@@ -6,6 +6,7 @@ import {
   CACHE_TAGS,
   revalidatePublicSurfaces,
 } from "@/lib/public-cache";
+import { invalidatePublishedButtonCaches } from "@/lib/published-button-refresh";
 import { isDeveloper } from "@/lib/rbac";
 
 const bodySchema = z.object({
@@ -52,11 +53,12 @@ export async function POST(request: Request) {
     }
 
     revalidatePublicSurfaces();
+    invalidatePublishedButtonCaches();
     const paths = DEFAULT_PATHS.map((p) => safeRevalidate(p));
     return NextResponse.json({
       ok: true,
       message:
-        "Public cache flushed for /, /articles, /bookshelf, and /admin (page + layout + data tags).",
+        "Public cache flushed for /, /articles, /bookshelf, and /admin. Published button caches were asked to refresh. Public visibility has not been independently confirmed.",
       paths,
       tags: Object.values(CACHE_TAGS),
       revalidatedAt: new Date().toISOString(),

@@ -16,7 +16,9 @@ import {
   getPublishedArticleBySlug,
   getPublishedArticles,
 } from "@/lib/articles";
+import { publishedButtonsOnSurface } from "@/lib/public-booking-buttons";
 import { getSiteContent } from "@/lib/content";
+import { getPublishedButtons } from "@/lib/public-booking-read";
 import { PUBLIC_MAIN_CONTENT_ID } from "@/lib/site-design/public-keyboard";
 
 const SITE_URL = process.env.NEXTAUTH_URL ?? "https://flockoffox.org";
@@ -52,10 +54,11 @@ export async function generateMetadata({ params }: ArticlePageProps) {
 
 export default async function ArticleReadingPage({ params }: ArticlePageProps) {
   const { slug } = await params;
-  const [article, content, banner] = await Promise.all([
+  const [article, content, banner, publishedButtons] = await Promise.all([
     getPublishedArticleBySlug(slug),
     getSiteContent(),
     getActiveAnnouncement(),
+    getPublishedButtons(),
   ]);
 
   if (!article) {
@@ -143,7 +146,7 @@ export default async function ArticleReadingPage({ params }: ArticlePageProps) {
               If these reflections resonate, you are welcome to book a
               consultation and explore whether we might work well together.
             </p>
-            <ArticleHeadwayCta headwayUrl={content.profile.headwayUrl} />
+            <ArticleHeadwayCta buttons={publishedButtonsOnSurface(publishedButtons, "article")} />
           </aside>
         </article>
       </main>

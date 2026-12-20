@@ -21,6 +21,15 @@ export const HOMEPAGE_CANONICAL_EPOCH_WRITES_ENV =
 export const HOMEPAGE_STUDIO_PUBLISH_ENV = "HOMEPAGE_STUDIO_PUBLISH" as const;
 
 /**
+ * Buttons-only publication (NFT-STUDIO-009-H6-F).
+ * Independent of HOMEPAGE_STUDIO_PUBLISH and HOMEPAGE_CANONICAL_EPOCH_WRITES.
+ * Setting this does not make unified publication ready and does not make
+ * other CMS mutations bump the canonical epoch. Defaults OFF.
+ */
+export const HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV =
+  "HOMEPAGE_STUDIO_BUTTONS_PUBLISH" as const;
+
+/**
  * Future private Homepage Studio preview mount flag.
  * H4 ships infrastructure only — remain OFF until a controlled H5+ tranche.
  */
@@ -42,6 +51,11 @@ export function isHomepageCanonicalEpochWritesEnabled(): boolean {
  */
 export function isHomepageStudioPublishEnabled(): boolean {
   return envEnabled(HOMEPAGE_STUDIO_PUBLISH_ENV);
+}
+
+/** When true, the buttons publication boundary may call the private writer. */
+export function isHomepageStudioButtonsPublishEnabled(): boolean {
+  return envEnabled(HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV);
 }
 
 /**

@@ -22,20 +22,14 @@ import {
   detailsPaymentRequest,
 } from "@/lib/insurance-preservation";
 import {
-  H53_DISPOSABLE_DATABASE_NAME,
-  assertH53ProcessDatabaseEnvironment,
+  assertStudioSuiteDatabaseEnvironment,
+  classifyStudioDatabaseUrl,
 } from "@/lib/homepage-studio/test-db-guard";
-import { fingerprintDatabaseUrl } from "@/lib/site-design/test-db-guard";
 
 const rawUrl = process.env.HOMEPAGE_STUDIO_TEST_DATABASE_URL?.trim() || "";
 
 function namesH53Database(url: string): boolean {
-  if (!url) return false;
-  try {
-    return fingerprintDatabaseUrl(url).database === H53_DISPOSABLE_DATABASE_NAME;
-  } catch {
-    return false;
-  }
+  return classifyStudioDatabaseUrl(url) === "suite";
 }
 
 const enabled = namesH53Database(rawUrl);
@@ -43,7 +37,7 @@ const enabled = namesH53Database(rawUrl);
 if (enabled) {
   process.env.DATABASE_URL = rawUrl;
   process.env.DIRECT_URL = rawUrl;
-  assertH53ProcessDatabaseEnvironment(process.env);
+  assertStudioSuiteDatabaseEnvironment(process.env);
 }
 
 type EpochMod = typeof import("@/lib/homepage-studio/canonical-epoch");

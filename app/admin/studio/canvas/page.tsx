@@ -1,11 +1,18 @@
 import { CanvasDesignWorkspace } from "@/components/admin/studio/CanvasDesignWorkspace";
 import {
+  publishHomepageStudioButtonsAction,
+  reviewHomepageStudioButtonsAction,
+} from "@/lib/actions/homepage-studio-buttons";
+import {
+  enableHomepageStudioCustomButtonsAction,
   ensureHomepageStudioDraftAction,
   loadHomepageStudioDraftAction,
+  reviewHomepageStudioCustomButtonsAction,
   saveHomepageStudioDraftAction,
 } from "@/lib/actions/homepage-studio";
 import { requireHomepageStudioCanvasAccess } from "@/lib/homepage-studio/canvas-access";
 import { loadHomepageStudioCanvasInitial } from "@/lib/homepage-studio/canvas-load";
+import { isHomepageStudioButtonsPublishEnabled } from "@/lib/homepage-studio/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +38,16 @@ export default async function StudioCanvasPage() {
       saveDraftAction={saveHomepageStudioDraftAction}
       loadDraftAction={loadHomepageStudioDraftAction}
       ensureDraftAction={ensureHomepageStudioDraftAction}
+      reviewCustomButtonsAction={reviewHomepageStudioCustomButtonsAction}
+      enableCustomButtonsAction={enableHomepageStudioCustomButtonsAction}
+      buttonsCommit={
+        isHomepageStudioButtonsPublishEnabled()
+          ? {
+              review: reviewHomepageStudioButtonsAction,
+              publish: publishHomepageStudioButtonsAction,
+            }
+          : null
+      }
     />
   );
 }

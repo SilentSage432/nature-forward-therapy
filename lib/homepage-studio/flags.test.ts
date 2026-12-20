@@ -3,9 +3,11 @@ import { afterEach, describe, it } from "node:test";
 import {
   assertUnifiedHomepageStudioPublishReady,
   HOMEPAGE_CANONICAL_EPOCH_WRITES_ENV,
+  HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV,
   HOMEPAGE_STUDIO_PRIVATE_PREVIEW_ENV,
   HOMEPAGE_STUDIO_PUBLISH_ENV,
   isHomepageCanonicalEpochWritesEnabled,
+  isHomepageStudioButtonsPublishEnabled,
   isHomepageStudioPrivatePreviewEnabled,
   isHomepageStudioPublishEnabled,
 } from "@/lib/homepage-studio/flags";
@@ -13,6 +15,7 @@ import { assertHomepageStudioPrivatePreviewMountReady } from "@/lib/homepage-stu
 
 const ORIGINAL_WRITES = process.env[HOMEPAGE_CANONICAL_EPOCH_WRITES_ENV];
 const ORIGINAL_PUBLISH = process.env[HOMEPAGE_STUDIO_PUBLISH_ENV];
+const ORIGINAL_BUTTONS = process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV];
 const ORIGINAL_PREVIEW = process.env[HOMEPAGE_STUDIO_PRIVATE_PREVIEW_ENV];
 
 afterEach(() => {
@@ -26,6 +29,11 @@ afterEach(() => {
   } else {
     process.env[HOMEPAGE_STUDIO_PUBLISH_ENV] = ORIGINAL_PUBLISH;
   }
+  if (ORIGINAL_BUTTONS === undefined) {
+    delete process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV];
+  } else {
+    process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV] = ORIGINAL_BUTTONS;
+  }
   if (ORIGINAL_PREVIEW === undefined) {
     delete process.env[HOMEPAGE_STUDIO_PRIVATE_PREVIEW_ENV];
   } else {
@@ -37,9 +45,11 @@ describe("Homepage Studio activation flags", () => {
   it("defaults epoch writes, publish, and private preview to disabled", () => {
     delete process.env[HOMEPAGE_CANONICAL_EPOCH_WRITES_ENV];
     delete process.env[HOMEPAGE_STUDIO_PUBLISH_ENV];
+    delete process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV];
     delete process.env[HOMEPAGE_STUDIO_PRIVATE_PREVIEW_ENV];
     assert.equal(isHomepageCanonicalEpochWritesEnabled(), false);
     assert.equal(isHomepageStudioPublishEnabled(), false);
+    assert.equal(isHomepageStudioButtonsPublishEnabled(), false);
     assert.equal(isHomepageStudioPrivatePreviewEnabled(), false);
     const mount = assertHomepageStudioPrivatePreviewMountReady();
     assert.equal(mount.ok, false);
@@ -55,7 +65,11 @@ describe("Homepage Studio activation flags", () => {
     assert.equal(isHomepageStudioPrivatePreviewEnabled(), false);
     process.env[HOMEPAGE_STUDIO_PUBLISH_ENV] = "1";
     process.env[HOMEPAGE_STUDIO_PRIVATE_PREVIEW_ENV] = "1";
+    process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV] = "true";
     assert.equal(isHomepageStudioPublishEnabled(), true);
+    assert.equal(isHomepageStudioButtonsPublishEnabled(), false);
+    process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV] = "1";
+    assert.equal(isHomepageStudioButtonsPublishEnabled(), true);
     assert.equal(isHomepageStudioPrivatePreviewEnabled(), true);
     assert.equal(assertHomepageStudioPrivatePreviewMountReady().ok, true);
   });
@@ -68,6 +82,13 @@ describe("Homepage Studio activation flags", () => {
     });
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.code, "PUBLISH_FLAG_DISABLED");
+
+    process.env[HOMEPAGE_STUDIO_BUTTONS_PUBLISH_ENV] = "1";
+    const buttonsOn = await assertUnifiedHomepageStudioPublishReady({
+      probeEpochTable: async () => ({ ok: true, epoch: 0 }),
+    });
+    assert.equal(buttonsOn.ok, false);
+    if (!buttonsOn.ok) assert.equal(buttonsOn.code, "PUBLISH_FLAG_DISABLED");
   });
 
   it("rejects unified publish when epoch writes are off", async () => {

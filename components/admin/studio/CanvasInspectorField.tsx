@@ -15,7 +15,7 @@ import {
   updateObjectListItem,
   updateStringListItem,
 } from "@/lib/homepage-studio/inspector-list-ops";
-import type { HomepageStudioDocument } from "@/lib/homepage-studio/schema";
+import type { HomepageStudioDocumentVersioned } from "@/lib/homepage-studio/document-version";
 import { SPECIALTY_ICON_OPTIONS } from "@/lib/specialty-icons";
 
 const INPUT_CLASS =
@@ -26,7 +26,7 @@ const SMALL_BUTTON_CLASS =
 
 type CanvasInspectorFieldProps = {
   field: InspectorField;
-  document: HomepageStudioDocument;
+  document: HomepageStudioDocumentVersioned;
   issues: readonly string[];
   disabled: boolean;
   /** Writes `value` at the field's canonical document path. */
