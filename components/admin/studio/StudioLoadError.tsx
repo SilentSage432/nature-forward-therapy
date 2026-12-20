@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StudioShellHeader } from "@/components/admin/studio/StudioShellHeader";
+import { isStudioHomepageNavEnabled } from "@/components/admin/studio/studio-navigation-gate";
 
 type StudioLoadErrorProps = {
   title?: string;
@@ -19,6 +20,7 @@ export function StudioLoadError({
       <StudioShellHeader
         title={title}
         description="Website Studio could not load the current design workspace."
+        homepageNavEnabled={isStudioHomepageNavEnabled()}
       />
       <section
         role="alert"

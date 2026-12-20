@@ -1,8 +1,10 @@
 import { StudioLoadError } from "@/components/admin/studio/StudioLoadError";
 import { StudioShellHeader } from "@/components/admin/studio/StudioShellHeader";
+import { isStudioHomepageNavEnabled } from "@/components/admin/studio/studio-navigation-gate";
 import { loadStudioWorkspace } from "@/lib/site-design/studio-load";
 
 export default async function StudioMediaPage() {
+  const homepageNavEnabled = isStudioHomepageNavEnabled();
   const workspaceResult = await loadStudioWorkspace();
 
   if (!workspaceResult.ok && workspaceResult.code !== "INVALID_DESIGN") {
@@ -20,6 +22,7 @@ export default async function StudioMediaPage() {
       <StudioShellHeader
         title="Media"
         description="The Media Library will live here so presentation images can be managed with the same care as practice content."
+        homepageNavEnabled={homepageNavEnabled}
       />
       <section className="rounded-2xl border border-sage-dark/30 bg-forest-soft/70 p-6">
         <h2 className="font-heading text-xl font-semibold text-white">

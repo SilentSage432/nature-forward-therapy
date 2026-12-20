@@ -39,6 +39,7 @@ import type { SiteDesignWorkspace } from "@/lib/site-design/types";
 type DesignEditorProps = {
   workspace: SiteDesignWorkspace;
   initialDraft: SiteDesign;
+  homepageNavEnabled: boolean;
 };
 
 type EditorNotice =
@@ -75,7 +76,11 @@ function noticeFromPublish(notice: PublishNotice): EditorNotice {
   };
 }
 
-export function DesignEditor({ workspace, initialDraft }: DesignEditorProps) {
+export function DesignEditor({
+  workspace,
+  initialDraft,
+  homepageNavEnabled,
+}: DesignEditorProps) {
   const router = useRouter();
   const [baseline, setBaseline] = useState<SiteDesign>(initialDraft);
   const [draft, setDraft] = useState<SiteDesign>(initialDraft);
@@ -292,8 +297,9 @@ export function DesignEditor({ workspace, initialDraft }: DesignEditorProps) {
     <UnsavedDesignNavigationGuard dirty={dirty}>
       <div className="space-y-4" data-design-workspace="">
         <StudioShellHeader
-          title="Design"
-          description="Adjust curated colors and typography, preview privately, save a draft, then publish when you are ready for the public site."
+          title="Theme"
+          description="Adjust colors, typography, and site-wide visual settings. Preview privately, save a draft, then publish when you are ready for the public site."
+          homepageNavEnabled={homepageNavEnabled}
         />
 
         <div

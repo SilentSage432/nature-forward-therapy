@@ -2,9 +2,11 @@ import { DesignEditor } from "@/components/admin/studio/DesignEditor";
 import { StudioLoadError } from "@/components/admin/studio/StudioLoadError";
 import { StudioShellHeader } from "@/components/admin/studio/StudioShellHeader";
 import { StudioStatusCards } from "@/components/admin/studio/StudioStatusCards";
+import { isStudioHomepageNavEnabled } from "@/components/admin/studio/studio-navigation-gate";
 import { loadStudioWorkspace } from "@/lib/site-design/studio-load";
 
 export default async function StudioDesignPage() {
+  const homepageNavEnabled = isStudioHomepageNavEnabled();
   const workspaceResult = await loadStudioWorkspace();
 
   if (!workspaceResult.ok) {
@@ -12,8 +14,9 @@ export default async function StudioDesignPage() {
       return (
         <div className="space-y-6">
           <StudioShellHeader
-            title="Design"
-            description="Visual editing is paused until the stored design documents are repaired."
+            title="Theme"
+            description="Theme editing is paused until the stored design documents are repaired. Colors, typography, and site-wide visual settings stay unchanged."
+            homepageNavEnabled={homepageNavEnabled}
           />
           <StudioStatusCards workspace={workspaceResult.data} />
           <section
@@ -36,7 +39,7 @@ export default async function StudioDesignPage() {
     }
     return (
       <StudioLoadError
-        title="Design"
+        title="Theme"
         message={workspaceResult.message}
         code={workspaceResult.code}
       />
@@ -47,6 +50,7 @@ export default async function StudioDesignPage() {
     <DesignEditor
       workspace={workspaceResult.data}
       initialDraft={workspaceResult.data.draft}
+      homepageNavEnabled={homepageNavEnabled}
     />
   );
 }

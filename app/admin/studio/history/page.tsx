@@ -2,9 +2,11 @@ import { listSiteDesignVersionsAction } from "@/lib/actions/site-design";
 import { HistoryRestorePanel } from "@/components/admin/studio/HistoryRestorePanel";
 import { StudioLoadError } from "@/components/admin/studio/StudioLoadError";
 import { StudioShellHeader } from "@/components/admin/studio/StudioShellHeader";
+import { isStudioHomepageNavEnabled } from "@/components/admin/studio/studio-navigation-gate";
 import { loadStudioWorkspace } from "@/lib/site-design/studio-load";
 
 export default async function StudioHistoryPage() {
+  const homepageNavEnabled = isStudioHomepageNavEnabled();
   const workspaceResult = await loadStudioWorkspace();
 
   if (!workspaceResult.ok && workspaceResult.code !== "INVALID_DESIGN") {
@@ -31,6 +33,7 @@ export default async function StudioHistoryPage() {
       <StudioShellHeader
         title="History"
         description="Review published design snapshots and restore one into your private draft when you want to revisit an earlier look."
+        homepageNavEnabled={homepageNavEnabled}
       />
       <HistoryRestorePanel
         versions={versions}
