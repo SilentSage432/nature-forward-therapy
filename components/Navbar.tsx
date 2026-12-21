@@ -122,18 +122,6 @@ export function Navbar({ banner = null }: NavbarProps) {
                 </Link>
               </span>
             ))}
-            <span
-              className="text-[color-mix(in_srgb,var(--site-border-organic)_60%,transparent)]"
-              aria-hidden="true"
-            >
-              |
-            </span>
-            <Link
-              href="/login"
-              className="text-xs font-medium tracking-wide text-[color-mix(in_srgb,var(--site-border-organic)_70%,transparent)] transition-colors hover:text-[var(--site-accent)]"
-            >
-              Portal Login
-            </Link>
           </div>
 
           <button
@@ -174,12 +162,6 @@ export function Navbar({ banner = null }: NavbarProps) {
                 {link.label}
               </Link>
             ))}
-            <Link
-              href="/login"
-              className="site-accent site-accent-muted-fill site-border-accent rounded-xl border px-4 py-3.5 text-lg font-semibold transition hover:bg-[color-mix(in_srgb,var(--site-accent)_20%,transparent)]"
-            >
-              Portal Login
-            </Link>
           </div>
         </div>
       </header>

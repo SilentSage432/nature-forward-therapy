@@ -58,7 +58,7 @@ export function Footer({ profile }: FooterProps) {
           href="/login"
           className="site-accent-soft-muted transition-colors hover:text-[var(--site-interactive-hover)]"
         >
-          Portal Login
+          Staff Login
         </Link>
       </p>
     </footer>
