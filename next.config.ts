@@ -32,6 +32,8 @@ const studioPreviewFrameHeaders = [
 const nextConfig: NextConfig = {
   reactCompiler: true,
   experimental: {
+    // Unmatched public URLs only. Segment notFound() keeps its own UI.
+    globalNotFound: true,
     serverActions: {
       bodySizeLimit: "2mb",
     },

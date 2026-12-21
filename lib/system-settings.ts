@@ -16,6 +16,7 @@ export {
   SETTING_KEYS,
   isMaintenanceExemptPath,
   isPublicContentPath,
+  shouldRedirectInactiveMaintenanceVisit,
   type MaintenanceState,
 } from "@/lib/system-settings-shared";
 

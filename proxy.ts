@@ -5,6 +5,7 @@ import { canAccessAdminPath } from "@/lib/rbac";
 import {
   getMaintenanceModeCached,
   isPublicContentPath,
+  shouldRedirectInactiveMaintenanceVisit,
 } from "@/lib/system-settings";
 
 const PREVIEW_COOKIE_MAX_AGE = 120;
@@ -32,6 +33,28 @@ export const proxy = auth(async (req) => {
     return NextResponse.next({
       request: { headers: requestHeaders },
     });
+  }
+
+  const maintenancePath =
+    pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  if (maintenancePath === "/maintenance") {
+    const maintenance = await getMaintenanceModeCached();
+    if (
+      shouldRedirectInactiveMaintenanceVisit(pathname, maintenance.enabled)
+    ) {
+      const redirect = NextResponse.redirect(
+        new URL("/", req.nextUrl.origin),
+        307,
+      );
+      redirect.headers.set("Cache-Control", "private, no-store");
+      redirect.cookies.set(MAINTENANCE_PREVIEW_COOKIE, "", {
+        path: "/",
+        maxAge: 0,
+      });
+      return redirect;
+    }
   }
 
   // Public marketing surfaces: enforce maintenance without dynamic RSC auth().
