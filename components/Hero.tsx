@@ -30,7 +30,7 @@ export function Hero({ profile, buttons }: HeroProps) {
       style={heroStyle}
     >
       <AtmosphereGlow variant="warm" />
-      <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-col items-center text-center">
+      <div className="hero-copy relative z-10 mx-auto flex w-full max-w-4xl flex-col items-center text-center">
         <div className="animate-fade-in delay-1">
           <div className="organic-portrait headshot-ring relative mx-auto mb-6 h-36 w-36 overflow-hidden sm:mb-8 sm:h-40 sm:w-40 md:h-48 md:w-48">
             <Image
@@ -46,7 +46,17 @@ export function Hero({ profile, buttons }: HeroProps) {
           </div>
         </div>
         <h1 className="site-fg-heading animate-slide-up delay-2 mb-3 font-heading leading-tight font-bold sm:mb-3">
-          {displayName}
+          {profile.name},{" "}
+          <span
+            className="hero-credential"
+            style={
+              {
+                "--credential-ch": Math.max(profile.credentials.length, 1),
+              } as CSSProperties
+            }
+          >
+            {profile.credentials}
+          </span>
         </h1>
         <p className="site-fg-supporting animate-slide-up delay-3 mb-3 max-w-xl text-base leading-relaxed sm:mb-2 sm:text-lg md:text-xl">
           Clinical Social Work &amp; Therapy | {profile.location}

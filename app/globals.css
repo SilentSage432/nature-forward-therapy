@@ -862,8 +862,25 @@
   font-family: var(--font-heading);
 }
 
+/* h7k-hero-credential: keep a hyphenated credential on one line.
+   The size container is the full-width hero copy, not the heading.
+   A container on the heading collapses because the heading is a centered
+   flex child. The theme still owns --site-heading-hero. */
 [data-site-theme] #hero h1 {
   font-size: var(--site-heading-hero);
+  max-width: 100%;
+  min-width: 0;
+}
+
+[data-site-theme] #hero .hero-copy {
+  container-type: inline-size;
+}
+
+[data-site-theme] #hero h1 .hero-credential {
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  font-size: min(1em, calc(100cqi / (var(--credential-ch, 6) * 0.75)));
 }
 
 [data-site-theme] #about h2,
