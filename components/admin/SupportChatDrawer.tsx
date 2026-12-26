@@ -230,12 +230,8 @@ export function SupportChatDrawer({
                 >
                   Flock of Fox Tech Desk
                 </h2>
-                <p className="mt-1 flex items-center gap-2 text-xs text-emerald-300">
-                  <span
-                    className="h-2 w-2 animate-pulse rounded-full bg-emerald-400"
-                    aria-hidden="true"
-                  />
-                  Developer Online
+                <p className="mt-1 text-xs text-emerald-300">
+                  Practice support thread
                 </p>
               </div>
               <button

@@ -79,7 +79,7 @@ const developerSections: NavSection[] = [
     icon: Shield,
     items: [
       { href: "/admin/activity", label: "Activity Log", icon: Activity },
-      { href: "/admin/backup", label: "Site Backups", icon: Archive },
+      { href: "/admin/backup", label: "CMS Content Export", icon: Archive },
       { href: "/admin/users", label: "Users", icon: Shield },
     ],
   },
@@ -88,7 +88,11 @@ const developerSections: NavSection[] = [
     icon: Settings,
     items: [
       { href: "/admin/cache", label: "Cache & Revalidation", icon: RefreshCw },
-      { href: "/admin/diagnostics", label: "Diagnostics", icon: Stethoscope },
+      {
+        href: "/admin/diagnostics",
+        label: "External endpoint checks",
+        icon: Stethoscope,
+      },
       { href: "/admin/seo", label: "SEO & Indexing", icon: Search },
       { href: "/admin/settings", label: "System Settings", icon: Settings },
     ],

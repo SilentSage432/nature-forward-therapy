@@ -13,11 +13,12 @@ export default async function AdminDiagnosticsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="font-heading text-3xl font-bold text-white">
-          External Link Diagnostics
+          On-demand external endpoint checks
         </h1>
         <p className="mt-2 text-sage-light">
-          Connectivity checks for booking and inbox destinations used on the
-          public site.
+          These checks request selected booking and webmail URLs from this
+          server. A response does not prove booking, email delivery, or website
+          availability.
         </p>
       </div>
       <div className="rounded-2xl border border-sage-dark/30 bg-forest-soft/80 p-6">

@@ -18,6 +18,13 @@ import type {
   ExternalLinkCheck,
 } from "@/lib/admin-ops";
 import type { SystemHealth } from "@/lib/system-health";
+import {
+  authSecretLabel,
+  databaseCheckLabel,
+  endpointCheckLabel,
+} from "@/lib/admin-status-labels";
+import { CMS_EXPORT_FEATURE_NAME } from "@/lib/cms-export-disclosure";
+import { CmsExportDisclosure } from "@/components/admin/CmsExportDisclosure";
 
 type DeveloperDashboardProps = {
   health: SystemHealth;
@@ -26,8 +33,15 @@ type DeveloperDashboardProps = {
 };
 
 function statusColor(status: string): string {
-  if (status === "Operational" || status === "Active") return "text-emerald-300";
-  if (status === "Degraded") return "text-amber-300";
+  if (
+    status === "Operational" ||
+    status === "Active" ||
+    status === "Check succeeded" ||
+    status === "Configured"
+  ) {
+    return "text-emerald-300";
+  }
+  if (status === "Degraded" || status === "Check slow") return "text-amber-300";
   return "text-red-300";
 }
 
@@ -79,7 +93,10 @@ export function DeveloperDashboard({
       if (!res.ok) {
         setRevalidateMessage(body?.error ?? "Revalidation failed.");
       } else {
-        setRevalidateMessage(body?.message ?? "Public cache revalidated.");
+        setRevalidateMessage(
+          body?.message ??
+            "Cache refresh requested. Visitor pages were not independently checked.",
+        );
       }
     } catch {
       setRevalidateMessage("Revalidation request failed.");
@@ -110,7 +127,7 @@ export function DeveloperDashboard({
       anchor.download = filename;
       anchor.click();
       URL.revokeObjectURL(url);
-      setExportMessage("Backup downloaded.");
+      setExportMessage("Export downloaded.");
     } catch {
       setExportMessage("Network error while exporting.");
     } finally {
@@ -123,14 +140,14 @@ export function DeveloperDashboard({
       <div>
         <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-xs font-semibold text-gold">
           <Activity className="h-3.5 w-3.5" />
-          System Health Monitor
+          Operations snapshot
         </p>
         <h1 className="font-heading text-3xl font-bold text-white">
           Developer Control Plane
         </h1>
         <p className="mt-2 text-sage-light">
-          Live infrastructure, content telemetry, and access controls for
-          Nature-Forward Therapy.
+          Request-time database check, record counts, and external endpoint
+          responses collected when this page loaded.
         </p>
       </div>
 
@@ -138,13 +155,9 @@ export function DeveloperDashboard({
         <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="font-heading text-xl font-semibold text-gold">
-              Export Data Backup (JSON)
+              {CMS_EXPORT_FEATURE_NAME} (JSON)
             </h2>
-            <p className="mt-2 max-w-xl text-sm text-sage-light">
-              Download a full CMS snapshot — profiles, essays, bookshelf,
-              announcements, support thread, and user metadata (no password
-              hashes).
-            </p>
+            <CmsExportDisclosure compact />
           </div>
           <button
             type="button"
@@ -155,7 +168,7 @@ export function DeveloperDashboard({
             <Download
               className={`h-4 w-4 ${exportPending ? "animate-pulse" : ""}`}
             />
-            {exportPending ? "Preparing…" : "Export Backup"}
+            {exportPending ? "Preparing…" : "Download export"}
           </button>
         </div>
         {exportMessage ? (
@@ -183,7 +196,7 @@ export function DeveloperDashboard({
               href="/admin/activity"
               className="inline-flex min-h-[44px] items-center gap-1 text-xs text-gold hover:underline"
             >
-              Full log
+              Open audit log
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
             </Link>
           </div>
@@ -216,10 +229,11 @@ export function DeveloperDashboard({
             </div>
             <div>
               <h2 className="font-heading text-lg font-semibold text-white">
-                External Links Status
+                External endpoint checks
               </h2>
               <p className="text-xs text-sage-light">
-                Headway &amp; practice webmail connectivity
+                On-demand HTTP checks from this server. A response does not
+                prove booking, email delivery, or website availability.
               </p>
             </div>
           </div>
@@ -256,7 +270,7 @@ export function DeveloperDashboard({
                           : "bg-red-400/15 text-red-300"
                     }`}
                   >
-                    {notConfigured ? "Not configured" : link.ok ? "Reachable" : "Down"}
+                    {endpointCheckLabel(link.availability, link.ok)}
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-sage-dark">
@@ -284,13 +298,18 @@ export function DeveloperDashboard({
             </div>
             <div>
               <h2 className="font-heading text-lg font-semibold text-white">
-                Database Health
+                Database check
               </h2>
-              <p className="text-xs text-sage-light">{health.database.provider}</p>
+              <p className="text-xs text-sage-light">
+                Provider label: {health.database.provider}
+              </p>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Status" value={health.database.status} />
+            <Metric
+              label="Result"
+              value={databaseCheckLabel(health.database.status)}
+            />
             <Metric
               label="Response time"
               value={
@@ -303,7 +322,7 @@ export function DeveloperDashboard({
             <p
               className={`text-sm font-semibold md:col-span-2 lg:col-span-1 ${statusColor(health.database.status)}`}
             >
-              Postgres ping: {health.database.status}
+              Database ping: {databaseCheckLabel(health.database.status)}
             </p>
           </div>
         </article>
@@ -315,7 +334,7 @@ export function DeveloperDashboard({
             </div>
             <div>
               <h2 className="font-heading text-lg font-semibold text-white">
-                Server &amp; Deployment
+                Hosting configuration
               </h2>
               <p className="text-xs text-sage-light">{health.server.runtime}</p>
             </div>
@@ -323,7 +342,7 @@ export function DeveloperDashboard({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
             <Metric label="Environment" value={health.server.environment} />
             <Metric label="NODE_ENV" value={health.server.nodeEnv} />
-            <Metric label="Active routes" value={health.server.routeCount} />
+            <Metric label="Listed routes" value={health.server.routeCount} />
             <Metric
               label="Public / Admin / API"
               value={`${health.server.publicRoutes} / ${health.server.adminRoutes} / ${health.server.apiRoutes}`}
@@ -338,9 +357,11 @@ export function DeveloperDashboard({
             </div>
             <div>
               <h2 className="font-heading text-lg font-semibold text-white">
-                Content Telemetry
+                Content counts
               </h2>
-              <p className="text-xs text-sage-light">Live Prisma record counts</p>
+              <p className="text-xs text-sage-light">
+                Record counts collected when this page loaded
+              </p>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -362,20 +383,25 @@ export function DeveloperDashboard({
             </div>
             <div>
               <h2 className="font-heading text-lg font-semibold text-white">
-                Security &amp; Access
+                Access configuration
               </h2>
-              <p className="text-xs text-sage-light">Auth.js credentials + RBAC</p>
+              <p className="text-xs text-sage-light">
+                Account counts and whether an auth secret is configured
+              </p>
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
             <Metric label="Total users" value={health.security.totalUsers} />
             <Metric label="Developers" value={health.security.developers} />
             <Metric label="Editors" value={health.security.editors} />
-            <Metric label="Auth status" value={health.security.authStatus} />
+            <Metric
+              label="Auth secret"
+              value={authSecretLabel(health.security.authStatus)}
+            />
             <p
               className={`text-sm font-semibold md:col-span-2 lg:col-span-4 ${statusColor(health.security.authStatus)}`}
             >
-              Authentication: {health.security.authStatus}
+              Auth secret: {authSecretLabel(health.security.authStatus)}
             </p>
           </div>
         </article>
@@ -389,7 +415,7 @@ export function DeveloperDashboard({
           className="btn-gold inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-5 py-3 font-heading text-sm font-semibold text-forest disabled:opacity-60"
         >
           <RefreshCw className={`h-4 w-4 ${pending ? "animate-spin" : ""}`} />
-          {pending ? "Revalidating…" : "Revalidate Public Cache"}
+          {pending ? "Refreshing…" : "Refresh public cache"}
         </button>
         <Link
           href="/admin/users"
@@ -403,7 +429,7 @@ export function DeveloperDashboard({
           className="btn-outline inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-5 py-3 font-heading text-sm font-semibold"
         >
           <Download className="h-4 w-4" />
-          Site Backups
+          CMS Content Export
         </Link>
       </div>
       {revalidateMessage ? (

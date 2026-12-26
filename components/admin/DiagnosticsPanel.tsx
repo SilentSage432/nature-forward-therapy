@@ -33,14 +33,14 @@ export function DiagnosticsPanel() {
         error?: string;
       } | null;
       if (!res.ok) {
-        setError(body?.error ?? "Diagnostics request failed.");
+        setError(body?.error ?? "Endpoint check request failed.");
         setChecks([]);
         return;
       }
       setChecks(body?.checks ?? []);
       setCheckedAt(body?.checkedAt ?? null);
     } catch {
-      setError("Network error running diagnostics.");
+      setError("Network error running endpoint checks.");
       setChecks([]);
     } finally {
       setLoading(false);
@@ -55,8 +55,9 @@ export function DiagnosticsPanel() {
     <div className="space-y-4">
       <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <p className="text-sm text-sage-light">
-          Live HTTP probes for Headway, Psychology Today, and practice webmail
-          (5s timeout).
+          On-demand HTTP checks for Headway, Psychology Today, and practice
+          webmail (5s timeout). A response does not prove the integration is
+          working end to end.
         </p>
         <button
           type="button"
@@ -77,7 +78,7 @@ export function DiagnosticsPanel() {
       {error ? <p className="text-sm text-red-300">{error}</p> : null}
 
       {loading && checks.length === 0 ? (
-        <p className="text-sm text-sage-dark">Running probes…</p>
+        <p className="text-sm text-sage-dark">Running checks…</p>
       ) : (
         <ul className="space-y-3">
           {checks.map((check) => {
@@ -115,7 +116,11 @@ export function DiagnosticsPanel() {
                           : "bg-red-400/15 text-red-300"
                     }`}
                   >
-                    {notConfigured ? "Not configured" : check.ok ? "OK" : "Fail"}
+                    {notConfigured
+                      ? "Not configured"
+                      : check.ok
+                        ? "Endpoint responded"
+                        : "Check failed"}
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-sage-light">

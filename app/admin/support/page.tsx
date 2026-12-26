@@ -22,9 +22,9 @@ export default async function AdminSupportPage() {
           Client Support Desk
         </h1>
         <p className="mt-2 text-sage-light">
-          Active thread with Nicole from the practice portal. Reply here and
-          mark topics resolved when done — resolved messages leave the live
-          feed.
+          Open thread with Nicole from the practice portal. Reply here and
+          mark topics resolved when done — resolved messages leave the open
+          thread.
         </p>
       </div>
       <div className="rounded-2xl border border-sage-dark/30 bg-forest-soft/80 p-6">

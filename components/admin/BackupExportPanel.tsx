@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { CmsExportDisclosure } from "@/components/admin/CmsExportDisclosure";
 
 export function BackupExportPanel() {
   const [pending, setPending] = useState(false);
@@ -29,7 +30,7 @@ export function BackupExportPanel() {
       anchor.download = filename;
       anchor.click();
       URL.revokeObjectURL(url);
-      setMessage("Backup downloaded.");
+      setMessage("Export downloaded.");
     } catch {
       setMessage("Network error while exporting.");
     } finally {
@@ -39,10 +40,7 @@ export function BackupExportPanel() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-sage-light">
-        Download a JSON snapshot of CMS content, essays, bookshelf items,
-        support messages, and user metadata (passwords are never included).
-      </p>
+      <CmsExportDisclosure />
       <button
         type="button"
         onClick={() => void exportBackup()}
@@ -50,7 +48,7 @@ export function BackupExportPanel() {
         className="btn-gold inline-flex items-center gap-2 rounded-lg px-5 py-3 font-heading text-sm font-semibold text-forest disabled:opacity-60"
       >
         <Download className={`h-4 w-4 ${pending ? "animate-pulse" : ""}`} />
-        {pending ? "Preparing export…" : "Export Data Backup (JSON)"}
+        {pending ? "Preparing export…" : "Download CMS export (JSON)"}
       </button>
       {message ? <p className="text-sm text-gold">{message}</p> : null}
     </div>

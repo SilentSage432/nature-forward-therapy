@@ -47,6 +47,6 @@ export async function submitSupportRequest(
 
   return {
     ok: true,
-    message: `Support request received. We'll follow up soon — or email ${SUPPORT_INBOX} anytime.`,
+    message: `Note logged for developer review. Delivery is not confirmed. You can also email ${SUPPORT_INBOX}.`,
   };
 }
