@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
 import { Toast } from "@/components/admin/Toast";
+import { canOfferAuditRollback } from "@/lib/audit-rollback-eligibility";
 
 type AuditLog = {
   id: string;
@@ -154,8 +155,11 @@ export function AuditActivityPanel() {
         <div className="admin-scroll overflow-x-auto rounded-xl border border-sage-dark/30">
           <ul className="min-w-[20rem] divide-y divide-sage-dark/25 px-4">
             {logs.map((log) => {
-              const canRevert =
-                Boolean(log.previousState) && log.action !== "ROLLBACK";
+              const canRevert = canOfferAuditRollback(log);
+              const showUnavailable =
+                Boolean(log.previousState) &&
+                log.action !== "ROLLBACK" &&
+                !canRevert;
               return (
                 <li
                   key={log.id}
@@ -187,6 +191,10 @@ export function AuditActivityPanel() {
                         ? "Reverting…"
                         : "Revert to This Snapshot"}
                     </button>
+                  ) : showUnavailable ? (
+                    <p className="shrink-0 text-xs text-sage-dark">
+                      Revert is not available for this entry.
+                    </p>
                   ) : null}
                 </li>
               );

@@ -620,11 +620,18 @@ describe(
         const settled = await Promise.allSettled(jobs);
         for (const outcome of settled) assert.equal(outcome.status, "fulfilled");
 
+        const rollbackResults = settled.slice(6).map((outcome) => {
+          assert.equal(outcome.status, "fulfilled");
+          return (outcome as PromiseFulfilledResult<{ ok: boolean }>).value;
+        });
+        const successfulRollbacks = rollbackResults.filter((result) => result.ok).length;
+        assert.ok(successfulRollbacks <= 1, "a superseded or already-reverted event must not roll back twice");
+
         const final = await insuranceNames();
         const valid = [...candidates, [INSURANCE_OPTIONS[0], INSURANCE_OPTIONS[1]]].map((s) => JSON.stringify(s));
         assert.ok(valid.includes(JSON.stringify(final)), `final collection ${JSON.stringify(final)} is not exactly one submitted set`);
-        assert.equal(await getEpoch(), e0 + 8);
-        assert.equal(await auditCount(), a0 + 8);
+        assert.equal(await getEpoch(), e0 + 6 + successfulRollbacks);
+        assert.equal(await auditCount(), a0 + 6 + successfulRollbacks);
       });
     });
 
@@ -722,8 +729,9 @@ describe(
         for (const outcome of results) {
           assert.equal(outcome.status, "fulfilled", outcome.status === "rejected" ? String(outcome.reason) : "");
         }
-        // 5 + 5 CMS mutations + 1 rollback bumped the epoch; Studio operations did not.
-        assert.equal(await getEpoch(), e0 + 11);
+        const rollbackResult = (results[10] as PromiseFulfilledResult<{ ok: boolean }>).value;
+        // 5 + 5 CMS mutations bump the epoch; a still-current rollback bumps once more.
+        assert.equal(await getEpoch(), e0 + 10 + (rollbackResult.ok ? 1 : 0));
         const saves = results.slice(11, 13).map((r) => (r as PromiseFulfilledResult<{ ok: boolean }>).value.ok);
         assert.equal(saves.filter(Boolean).length, 1, "exactly one concurrent draft save wins");
         assert.equal(await lockWaiterCount("pg_advisory_xact_lock"), 0, "no lingering lock waiters");

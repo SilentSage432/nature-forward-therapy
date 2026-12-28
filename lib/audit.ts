@@ -1,3 +1,8 @@
+import {
+  evaluateRuntimeRollbackEligibility,
+  evaluateStaticRollbackEligibility,
+  parseAuditSnapshot,
+} from "@/lib/audit-rollback-eligibility";
 import { resolveOptionalSnapshotContactField } from "@/lib/profile-contact";
 // NOTE: canonical-epoch imports `writeAuditLogTx` from this module. The cycle is
 // safe because both sides only call each other's exports at call time, never at
@@ -138,25 +143,156 @@ export async function listAuditLogs(options?: {
 
 type JsonRecord = Record<string, unknown>;
 
-function asRecord(raw: string | null): JsonRecord | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return null;
-    }
-    return parsed as JsonRecord;
-  } catch {
-    return null;
-  }
-}
-
 function stripMeta(record: JsonRecord): JsonRecord {
   const next = { ...record };
   delete next.id;
   delete next.createdAt;
   delete next.updatedAt;
   return next;
+}
+
+function asPlainRecord(value: unknown): JsonRecord | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as JsonRecord;
+}
+
+class RollbackGuardError extends Error {
+  readonly operatorMessage: string;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "RollbackGuardError";
+    this.operatorMessage = message;
+  }
+}
+
+type RollbackDb = Prisma.TransactionClient;
+
+const ROLLBACK_TX = { maxWait: 10_000, timeout: 15_000 } as const;
+
+async function lockRollbackTarget(
+  tx: RollbackDb,
+  entity: string,
+  entityId: string,
+): Promise<void> {
+  if (entity === "BlogPost") {
+    await tx.$executeRaw`SELECT 1 FROM "BlogPost" WHERE "id" = ${entityId} FOR UPDATE`;
+    return;
+  }
+  if (entity === "BookshelfItem") {
+    await tx.$executeRaw`SELECT 1 FROM "BookshelfItem" WHERE "id" = ${entityId} FOR UPDATE`;
+    return;
+  }
+  if (entity === "PractitionerProfile") {
+    await tx.$executeRaw`SELECT 1 FROM "PractitionerProfile" WHERE "id" = ${entityId} FOR UPDATE`;
+    return;
+  }
+  if (entity === "AnnouncementBanner") {
+    await tx.$executeRaw`SELECT 1 FROM "AnnouncementBanner" WHERE "id" = ${entityId} FOR UPDATE`;
+    return;
+  }
+  if (entity === "SiteConfig") {
+    await tx.$executeRaw`SELECT 1 FROM "SiteConfig" WHERE "id" = ${entityId} FOR UPDATE`;
+    return;
+  }
+  if (entity === "PracticeDetail") {
+    await tx.$executeRaw`SELECT 1 FROM "PracticeDetail" WHERE "id" = ${entityId} FOR UPDATE`;
+    // SHARE ROW EXCLUSIVE blocks concurrent insurance INSERT/UPDATE/DELETE
+    // while still allowing ordinary reads. Practice writers already serialize
+    // on the PracticeDetail row; this also covers the insurance collection.
+    await tx.$executeRaw`LOCK TABLE "Insurance" IN SHARE ROW EXCLUSIVE MODE`;
+  }
+}
+
+async function loadCurrentRollbackTarget(
+  db: RollbackDb,
+  entity: string,
+  entityId: string,
+): Promise<JsonRecord | null> {
+  if (entity === "BlogPost") {
+    const row = await db.blogPost.findUnique({ where: { id: entityId } });
+    return asPlainRecord(row);
+  }
+  if (entity === "BookshelfItem") {
+    const row = await db.bookshelfItem.findUnique({
+      where: { id: entityId },
+    });
+    return asPlainRecord(row);
+  }
+  if (entity === "PractitionerProfile") {
+    const row = await db.practitionerProfile.findUnique({
+      where: { id: entityId },
+    });
+    return asPlainRecord(row);
+  }
+  if (entity === "AnnouncementBanner") {
+    const row = await db.announcementBanner.findUnique({
+      where: { id: entityId },
+    });
+    return asPlainRecord(row);
+  }
+  if (entity === "SiteConfig") {
+    const row = await db.siteConfig.findUnique({ where: { id: entityId } });
+    return asPlainRecord(row);
+  }
+  if (entity === "PracticeDetail") {
+    const row = await db.practiceDetail.findUnique({
+      where: { id: entityId },
+    });
+    if (!row) return null;
+    const insurances = await db.insurance.findMany({
+      orderBy: { sortOrder: "asc" },
+    });
+    return { ...row, insurances };
+  }
+  return null;
+}
+
+async function assertRuntimeRollbackSafe(
+  tx: RollbackDb,
+  log: {
+    id: string;
+    entity: string;
+    createdAt: Date;
+    newState: string | null;
+  },
+  eligibility: {
+    entity:
+      | "BlogPost"
+      | "BookshelfItem"
+      | "PractitionerProfile"
+      | "AnnouncementBanner"
+      | "SiteConfig"
+      | "PracticeDetail";
+    entityId: string;
+    previous: Record<string, unknown>;
+  },
+): Promise<void> {
+  await lockRollbackTarget(tx, log.entity, eligibility.entityId);
+  const current = await loadCurrentRollbackTarget(
+    tx,
+    log.entity,
+    eligibility.entityId,
+  );
+  const laterAudit = await tx.auditLog.findFirst({
+    where: {
+      entity: log.entity,
+      entityId: eligibility.entityId,
+      id: { not: log.id },
+      createdAt: { gt: log.createdAt },
+    },
+    select: { id: true },
+  });
+  const runtime = evaluateRuntimeRollbackEligibility({
+    entity: eligibility.entity,
+    previous: eligibility.previous,
+    newStateRaw: log.newState,
+    current,
+    laterAuditExists: Boolean(laterAudit),
+  });
+  if (!runtime.eligible) {
+    throw new RollbackGuardError(runtime.message);
+  }
 }
 
 export async function rollbackAuditLog(
@@ -168,118 +304,84 @@ export async function rollbackAuditLog(
     if (!log) {
       return { ok: false, message: "Audit entry not found." };
     }
-    if (!log.previousState) {
-      return {
-        ok: false,
-        message: "No previous snapshot available for this entry.",
-      };
+
+    const eligibility = evaluateStaticRollbackEligibility(log);
+    if (!eligibility.eligible) {
+      return { ok: false, message: eligibility.message };
     }
 
-    const previous = asRecord(log.previousState);
-    if (!previous) {
-      return { ok: false, message: "Previous snapshot is invalid JSON." };
-    }
-
-    // Support nested PracticeDetail snapshots from CHANGE_INSURANCE.
-    const practiceNested =
-      previous.practice &&
-      typeof previous.practice === "object" &&
-      !Array.isArray(previous.practice)
-        ? (previous.practice as JsonRecord)
-        : null;
-    const snapshot = practiceNested ?? previous;
-
-    const entityId =
-      log.entityId ??
-      (typeof snapshot.id === "string" ? snapshot.id : null) ??
-      (typeof previous.id === "string" ? previous.id : null);
-
-    if (!entityId && log.action !== "CREATE") {
-      return { ok: false, message: "Missing entity id for rollback." };
-    }
-
-    let priorNew: unknown = null;
-    if (log.newState) {
-      try {
-        priorNew = JSON.parse(log.newState);
-      } catch {
-        priorNew = null;
-      }
-    }
-
-    let restored: unknown = null;
-    let rollbackAuditWritten = false;
+    const { entityId, previous, snapshot } = eligibility;
+    const priorNew: unknown = parseAuditSnapshot(log.newState);
 
     switch (log.entity) {
       case "BlogPost": {
-        if (log.action === "CREATE" && entityId) {
-          await prisma.blogPost
-            .delete({ where: { id: entityId } })
-            .catch(() => null);
-          restored = { deleted: entityId };
-          break;
-        }
-        if (!entityId) {
-          return { ok: false, message: "Missing BlogPost id." };
-        }
         const data = stripMeta(snapshot);
-        restored = await prisma.blogPost.update({
-          where: { id: entityId },
-          data: {
-            title: String(data.title ?? ""),
-            slug: String(data.slug ?? ""),
-            excerpt: String(data.excerpt ?? ""),
-            content: String(data.content ?? ""),
-            category: String(data.category ?? ""),
-            coverImage:
-              data.coverImage === null || data.coverImage === undefined
-                ? null
-                : String(data.coverImage),
-            published: Boolean(data.published),
-            publishedAt: data.publishedAt
-              ? new Date(String(data.publishedAt))
-              : null,
-          },
-        });
+        await prisma.$transaction(async (tx) => {
+          await assertRuntimeRollbackSafe(tx, log, eligibility);
+          const restored = await tx.blogPost.update({
+            where: { id: entityId },
+            data: {
+              title: String(data.title ?? ""),
+              slug: String(data.slug ?? ""),
+              excerpt: String(data.excerpt ?? ""),
+              content: String(data.content ?? ""),
+              category: String(data.category ?? ""),
+              coverImage:
+                data.coverImage === null || data.coverImage === undefined
+                  ? null
+                  : String(data.coverImage),
+              published: Boolean(data.published),
+              publishedAt: data.publishedAt
+                ? new Date(String(data.publishedAt))
+                : null,
+            },
+          });
+          await writeAuditLogTx(tx, {
+            actor,
+            action: "ROLLBACK",
+            entity: log.entity,
+            entityId,
+            previousState: priorNew,
+            newState: restored,
+          });
+        }, ROLLBACK_TX);
         break;
       }
       case "BookshelfItem": {
-        if (log.action === "CREATE" && entityId) {
-          await prisma.bookshelfItem
-            .delete({ where: { id: entityId } })
-            .catch(() => null);
-          restored = { deleted: entityId };
-          break;
-        }
-        if (!entityId) {
-          return { ok: false, message: "Missing BookshelfItem id." };
-        }
         const data = stripMeta(snapshot);
-        restored = await prisma.bookshelfItem.update({
-          where: { id: entityId },
-          data: {
-            title: String(data.title ?? ""),
-            author: String(data.author ?? ""),
-            type: String(data.type ?? "Book"),
-            category: String(data.category ?? ""),
-            coverImage:
-              data.coverImage === null || data.coverImage === undefined
-                ? null
-                : String(data.coverImage),
-            personalNote: String(data.personalNote ?? ""),
-            externalUrl:
-              data.externalUrl === null || data.externalUrl === undefined
-                ? null
-                : String(data.externalUrl),
-            published: Boolean(data.published ?? true),
-          },
-        });
+        await prisma.$transaction(async (tx) => {
+          await assertRuntimeRollbackSafe(tx, log, eligibility);
+          const restored = await tx.bookshelfItem.update({
+            where: { id: entityId },
+            data: {
+              title: String(data.title ?? ""),
+              author: String(data.author ?? ""),
+              type: String(data.type ?? "Book"),
+              category: String(data.category ?? ""),
+              coverImage:
+                data.coverImage === null || data.coverImage === undefined
+                  ? null
+                  : String(data.coverImage),
+              personalNote: String(data.personalNote ?? ""),
+              externalUrl:
+                data.externalUrl === null || data.externalUrl === undefined
+                  ? null
+                  : String(data.externalUrl),
+              published: Boolean(data.published ?? true),
+            },
+          });
+          await writeAuditLogTx(tx, {
+            actor,
+            action: "ROLLBACK",
+            entity: log.entity,
+            entityId,
+            previousState: priorNew,
+            newState: restored,
+          });
+        }, ROLLBACK_TX);
         break;
       }
       case "PractitionerProfile": {
-        if (!entityId) {
-          return { ok: false, message: "Missing PractitionerProfile id." };
-        }
         const data = stripMeta(snapshot);
         const updateData: Prisma.PractitionerProfileUpdateInput = {
           name: String(data.name ?? ""),
@@ -309,13 +411,15 @@ export async function rollbackAuditLog(
 
         // H5.4: canonical homepage write → shared mutation contract (advisory
         // lock, epoch bump when enabled, durable ROLLBACK audit in the same TX).
+        // Runtime eligibility is re-checked only after those locks are held.
         const profileId = entityId;
-        const { data: profileRestored } = await runHomepageCmsMutation({
+        await runHomepageCmsMutation({
           actor,
           run: async (tx) => {
             await tx.$executeRaw`
               SELECT 1 FROM "PractitionerProfile" WHERE "id" = ${profileId} FOR UPDATE
             `;
+            await assertRuntimeRollbackSafe(tx, log, eligibility);
             return tx.practitionerProfile.update({
               where: { id: profileId },
               data: updateData,
@@ -329,54 +433,65 @@ export async function rollbackAuditLog(
             newState: updated,
           }),
         });
-        restored = profileRestored;
-        rollbackAuditWritten = true;
         break;
       }
       case "AnnouncementBanner": {
-        if (!entityId) {
-          return { ok: false, message: "Missing AnnouncementBanner id." };
-        }
         const data = stripMeta(snapshot);
-        restored = await prisma.announcementBanner.update({
-          where: { id: entityId },
-          data: {
-            text: String(data.text ?? ""),
-            link:
-              data.link === null || data.link === undefined
-                ? null
-                : String(data.link),
-            linkText:
-              data.linkText === null || data.linkText === undefined
-                ? null
-                : String(data.linkText),
-            isActive: Boolean(data.isActive),
-            isDismissible: Boolean(data.isDismissible),
-            alignment: String(data.alignment ?? "center"),
-            theme: String(data.theme ?? "amber"),
-            fontStyle: String(data.fontStyle ?? "sans"),
-          },
-        });
+        await prisma.$transaction(async (tx) => {
+          await assertRuntimeRollbackSafe(tx, log, eligibility);
+          const restored = await tx.announcementBanner.update({
+            where: { id: entityId },
+            data: {
+              text: String(data.text ?? ""),
+              link:
+                data.link === null || data.link === undefined
+                  ? null
+                  : String(data.link),
+              linkText:
+                data.linkText === null || data.linkText === undefined
+                  ? null
+                  : String(data.linkText),
+              isActive: Boolean(data.isActive),
+              isDismissible: Boolean(data.isDismissible),
+              alignment: String(data.alignment ?? "center"),
+              theme: String(data.theme ?? "amber"),
+              fontStyle: String(data.fontStyle ?? "sans"),
+            },
+          });
+          await writeAuditLogTx(tx, {
+            actor,
+            action: "ROLLBACK",
+            entity: log.entity,
+            entityId,
+            previousState: priorNew,
+            newState: restored,
+          });
+        }, ROLLBACK_TX);
         break;
       }
       case "SiteConfig": {
-        if (!entityId) {
-          return { ok: false, message: "Missing SiteConfig id." };
-        }
         const data = stripMeta(snapshot);
-        restored = await prisma.siteConfig.update({
-          where: { id: entityId },
-          data: {
-            siteTitle: String(data.siteTitle ?? ""),
-            siteDescription: String(data.siteDescription ?? ""),
-          },
-        });
+        await prisma.$transaction(async (tx) => {
+          await assertRuntimeRollbackSafe(tx, log, eligibility);
+          const restored = await tx.siteConfig.update({
+            where: { id: entityId },
+            data: {
+              siteTitle: String(data.siteTitle ?? ""),
+              siteDescription: String(data.siteDescription ?? ""),
+            },
+          });
+          await writeAuditLogTx(tx, {
+            actor,
+            action: "ROLLBACK",
+            entity: log.entity,
+            entityId,
+            previousState: priorNew,
+            newState: restored,
+          });
+        }, ROLLBACK_TX);
         break;
       }
       case "PracticeDetail": {
-        if (!entityId) {
-          return { ok: false, message: "Missing PracticeDetail id." };
-        }
         const data = stripMeta(snapshot);
         // H5.4: canonical homepage write → shared mutation contract. The
         // insurance collection is replaced atomically with the practice row.
@@ -410,12 +525,13 @@ export async function rollbackAuditLog(
               )
           : null;
 
-        const { data: practiceRestored } = await runHomepageCmsMutation({
+        await runHomepageCmsMutation({
           actor,
           run: async (tx) => {
             await tx.$executeRaw`
               SELECT 1 FROM "PracticeDetail" WHERE "id" = ${practiceId} FOR UPDATE
             `;
+            await assertRuntimeRollbackSafe(tx, log, eligibility);
             const updated = await tx.practiceDetail.update({
               where: { id: practiceId },
               data: practiceData,
@@ -438,8 +554,6 @@ export async function rollbackAuditLog(
             newState: updated,
           }),
         });
-        restored = practiceRestored;
-        rollbackAuditWritten = true;
         break;
       }
       default:
@@ -449,30 +563,18 @@ export async function rollbackAuditLog(
         };
     }
 
-    // Canonical homepage entities audit inside their mutation transaction.
-    if (!rollbackAuditWritten) {
-      await writeAuditLog({
-        actor,
-        action: "ROLLBACK",
-        entity: log.entity,
-        entityId,
-        previousState: priorNew,
-        newState: restored,
-      });
-    }
-
     return {
       ok: true,
       message: `Reverted ${log.entity} to the prior snapshot.`,
     };
   } catch (error) {
+    if (error instanceof RollbackGuardError) {
+      return { ok: false, message: error.operatorMessage };
+    }
     console.error("[audit-rollback]", error);
     return {
       ok: false,
-      message:
-        error instanceof Error
-          ? `Rollback failed: ${error.message}`
-          : "Rollback failed due to an unexpected error.",
+      message: "Rollback failed.",
     };
   }
 }
