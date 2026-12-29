@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     });
 
     if (!result || result.error || (result as { ok?: boolean }).ok === false) {
-      console.error("[magic-login] rejected", result);
+      console.error("[magic-login]", { status: "rejected" });
       return NextResponse.redirect(loginError);
     }
 
@@ -35,10 +35,10 @@ export async function GET(request: Request) {
       throw error;
     }
     if (error instanceof AuthError) {
-      console.error("[magic-login]", error.type, error.message);
+      console.error("[magic-login]", { status: "auth-error", type: error.type });
       return NextResponse.redirect(loginError);
     }
-    console.error("[magic-login]", error);
+    console.error("[magic-login]", { status: "failed" });
     return NextResponse.redirect(loginError);
   }
 }

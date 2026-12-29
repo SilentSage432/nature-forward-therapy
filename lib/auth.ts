@@ -85,37 +85,42 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token: { label: "Token", type: "text" },
       },
       async authorize(raw) {
-        const parsed = magicSchema.safeParse(raw);
-        if (!parsed.success) return null;
+        try {
+          const parsed = magicSchema.safeParse(raw);
+          if (!parsed.success) return null;
 
-        const magic = await prisma.magicToken.findUnique({
-          where: { token: parsed.data.token },
-        });
-        if (!magic) return null;
-        if (magic.expiresAt.getTime() < Date.now()) {
+          const magic = await prisma.magicToken.findUnique({
+            where: { token: parsed.data.token },
+          });
+          if (!magic) return null;
+          if (magic.expiresAt.getTime() < Date.now()) {
+            await prisma.magicToken.delete({ where: { id: magic.id } }).catch(() => null);
+            return null;
+          }
+
+          const user = await prisma.user.findUnique({
+            where: { email: magic.email.toLowerCase() },
+          });
+
+          // Single-use: consume immediately.
           await prisma.magicToken.delete({ where: { id: magic.id } }).catch(() => null);
+
+          if (!user) return null;
+
+          const sessionEpoch = await getSessionEpochCached();
+
+          return {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            mustChangePassword: user.mustChangePassword,
+            sessionEpoch,
+          };
+        } catch {
+          // Fail closed. Do not rethrow Prisma/Auth errors that may serialize the token.
           return null;
         }
-
-        const user = await prisma.user.findUnique({
-          where: { email: magic.email.toLowerCase() },
-        });
-
-        // Single-use: consume immediately.
-        await prisma.magicToken.delete({ where: { id: magic.id } }).catch(() => null);
-
-        if (!user) return null;
-
-        const sessionEpoch = await getSessionEpochCached();
-
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-          mustChangePassword: user.mustChangePassword,
-          sessionEpoch,
-        };
       },
     }),
   ],
