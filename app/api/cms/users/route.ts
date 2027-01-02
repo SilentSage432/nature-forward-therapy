@@ -4,6 +4,11 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isDeveloper } from "@/lib/rbac";
+import {
+  createAuditedUser,
+  DuplicateUserEmailError,
+  trustedSessionActor,
+} from "@/lib/account-audit";
 
 const createUserSchema = z.object({
   email: z.string().email(),
@@ -40,6 +45,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const actor = trustedSessionActor(session);
+  if (!actor) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const parsed = createUserSchema.safeParse(await request.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid user payload" }, { status: 400 });
@@ -51,24 +61,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Email already exists" }, { status: 409 });
   }
 
-  const user = await prisma.user.create({
-    data: {
+  try {
+    const user = await createAuditedUser({
       email,
       name: parsed.data.name || null,
       role: parsed.data.role,
       passwordHash: await hash(parsed.data.password, 12),
-      mustChangePassword: true,
-    },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      mustChangePassword: true,
-      createdAt: true,
-      updatedAt: true,
-    },
-  });
+      actor,
+    });
 
-  return NextResponse.json(user, { status: 201 });
+    return NextResponse.json(user, { status: 201 });
+  } catch (error) {
+    if (error instanceof DuplicateUserEmailError) {
+      return NextResponse.json({ error: "Email already exists" }, { status: 409 });
+    }
+    throw error;
+  }
 }

@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { hash } from "bcryptjs";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import {
+  changeOwnPasswordAudited,
+  trustedSessionActor,
+} from "@/lib/account-audit";
 
 const bodySchema = z.object({
   password: z.string().min(8).optional(),
@@ -12,7 +15,8 @@ const bodySchema = z.object({
 
 export async function POST(request: Request) {
   const session = await auth();
-  if (!session?.user?.id) {
+  const actor = trustedSessionActor(session);
+  if (!actor) {
     return NextResponse.json(
       { success: false, message: "Unauthorized." },
       { status: 401 },
@@ -61,12 +65,10 @@ export async function POST(request: Request) {
     );
   }
 
-  await prisma.user.update({
-    where: { id: session.user.id },
-    data: {
-      passwordHash: await hash(newPassword, 12),
-      mustChangePassword: false,
-    },
+  await changeOwnPasswordAudited({
+    userId: actor.id,
+    passwordHash: await hash(newPassword, 12),
+    actor,
   });
 
   return NextResponse.json({

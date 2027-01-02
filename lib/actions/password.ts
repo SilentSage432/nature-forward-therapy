@@ -4,9 +4,14 @@ import { hash } from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { isDeveloper } from "@/lib/rbac";
 import type { ActionResult } from "@/lib/actions/profile";
+import {
+  changeOwnPasswordAudited,
+  resetUserPasswordAudited,
+  setMustChangePasswordAudited,
+  trustedSessionActor,
+} from "@/lib/account-audit";
 
 const passwordSchema = z
   .string()
@@ -14,7 +19,8 @@ const passwordSchema = z
 
 export async function changeOwnPassword(formData: FormData): Promise<ActionResult> {
   const session = await auth();
-  if (!session?.user?.id) {
+  const actor = trustedSessionActor(session);
+  if (!actor) {
     return { ok: false, message: "Unauthorized." };
   }
 
@@ -30,12 +36,10 @@ export async function changeOwnPassword(formData: FormData): Promise<ActionResul
     return { ok: false, message: "Passwords do not match." };
   }
 
-  await prisma.user.update({
-    where: { id: session.user.id },
-    data: {
-      passwordHash: await hash(password, 12),
-      mustChangePassword: false,
-    },
+  await changeOwnPasswordAudited({
+    userId: actor.id,
+    passwordHash: await hash(password, 12),
+    actor,
   });
 
   revalidatePath("/admin");
@@ -50,15 +54,21 @@ export async function toggleMustChangePassword(
     return { ok: false, message: "Forbidden." };
   }
 
+  const actor = trustedSessionActor(session);
+  if (!actor) {
+    return { ok: false, message: "Forbidden." };
+  }
+
   const userId = String(formData.get("userId") ?? "");
   const nextValue = formData.get("value") === "true";
   if (!userId) {
     return { ok: false, message: "User is required." };
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { mustChangePassword: nextValue },
+  await setMustChangePasswordAudited({
+    userId,
+    nextValue,
+    actor,
   });
 
   revalidatePath("/admin/users");
@@ -76,6 +86,11 @@ export async function resetUserPassword(formData: FormData): Promise<ActionResul
     return { ok: false, message: "Forbidden." };
   }
 
+  const actor = trustedSessionActor(session);
+  if (!actor) {
+    return { ok: false, message: "Forbidden." };
+  }
+
   const userId = String(formData.get("userId") ?? "");
   const password = String(formData.get("password") ?? "");
   const forceChange = formData.get("mustChangePassword") === "on";
@@ -84,13 +99,7 @@ export async function resetUserPassword(formData: FormData): Promise<ActionResul
     return { ok: false, message: "User is required." };
   }
 
-  const data: {
-    mustChangePassword: boolean;
-    passwordHash?: string;
-  } = {
-    mustChangePassword: forceChange || Boolean(password),
-  };
-
+  let passwordHash: string | undefined;
   if (password) {
     const parsed = passwordSchema.safeParse(password);
     if (!parsed.success) {
@@ -99,8 +108,7 @@ export async function resetUserPassword(formData: FormData): Promise<ActionResul
         message: parsed.error.issues[0]?.message ?? "Invalid password.",
       };
     }
-    data.passwordHash = await hash(password, 12);
-    data.mustChangePassword = true;
+    passwordHash = await hash(password, 12);
   }
 
   if (!password && !forceChange) {
@@ -110,9 +118,11 @@ export async function resetUserPassword(formData: FormData): Promise<ActionResul
     };
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data,
+  await resetUserPasswordAudited({
+    userId,
+    passwordHash,
+    forceChange: forceChange || Boolean(password),
+    actor,
   });
 
   revalidatePath("/admin/users");

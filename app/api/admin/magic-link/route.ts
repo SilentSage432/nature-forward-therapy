@@ -4,6 +4,10 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isDeveloper } from "@/lib/rbac";
+import {
+  issueMagicLinkAudited,
+  trustedSessionActor,
+} from "@/lib/account-audit";
 
 const bodySchema = z.object({
   email: z.string().email().optional(),
@@ -13,6 +17,11 @@ const bodySchema = z.object({
 export async function POST(request: Request) {
   const session = await auth();
   if (!isDeveloper(session?.user?.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const actor = trustedSessionActor(session);
+  if (!actor) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -48,12 +57,12 @@ export async function POST(request: Request) {
     const token = randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-    await prisma.magicToken.create({
-      data: {
-        token,
-        email: user.email,
-        expiresAt,
-      },
+    await issueMagicLinkAudited({
+      email: user.email,
+      token,
+      expiresAt,
+      targetUserId: user.id,
+      actor,
     });
 
     const origin =
